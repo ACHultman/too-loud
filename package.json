@@ -27,6 +27,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "npm run build && node --test \"test/**/*.test.ts\"",
+    "smoke": "node scripts/smoke-packed.mjs",
     "conformance": "node scripts/conformance.ts",
     "bench": "node scripts/bench.ts",
     "truepeak-study": "node scripts/truepeak-study.ts",

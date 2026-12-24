@@ -10,7 +10,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { scratchDir } from './helpers.ts';
+import { ERAS, scratchDir } from './helpers.ts';
 
 const entry = path.join(import.meta.dirname, '..', 'dist', 'index.js');
 const dataDir = path.join(scratchDir(), 'data');
@@ -27,7 +27,12 @@ interface Result {
 before(async () => {
   assert.ok(existsSync(entry), 'dist/index.js is missing: run `npm run build` first');
   for (let i = 0; i < PROCESSES; i++) {
-    const client = new Client({ name: `too-loud-writer-${i}`, version: '0.0.0' });
+    // Half the writers speak each protocol era, as a mix of old and new clients would.
+    const { mode } = ERAS[i % ERAS.length]!;
+    const client = new Client(
+      { name: `too-loud-writer-${i}`, version: '0.0.0' },
+      { versionNegotiation: { mode } },
+    );
     await client.connect(
       new StdioClientTransport({
         command: process.execPath,
