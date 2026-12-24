@@ -93,9 +93,9 @@ export function resolveCalibration(input: CalibrationInput): Calibration {
 }
 
 export const UNCALIBRATED_NOTE =
-  'These are digital levels. LUFS and dBFS say how large the numbers in the file are, not ' +
-  'how much sound pressure reaches an ear: that depends on the converter, amplifier, volume ' +
-  'setting and transducer. No calibration was supplied, so no dB SPL or dose is estimated.';
+  'LUFS and dBFS are digital levels: they say how large the numbers in the file are, not ' +
+  'how loud a converter, amplifier, volume knob and pair of headphones make them. No ' +
+  'calibration was supplied, so no dB SPL or noise dose is estimated.';
 
 export const CALIBRATED_ASSUMPTIONS: readonly string[] = [
   'The calibration figure is taken on trust; an error of 3 dB in it doubles or halves the dose.',

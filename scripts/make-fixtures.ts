@@ -89,6 +89,21 @@ const fixtures: Fixture[] = [
     coarse: true,
     args: ['-compression_level', '5', '-sample_fmt', 's32'],
   },
+  // The largest block size the frame header can name directly, and an odd one it cannot.
+  {
+    name: 's16-mono-96k-block-32768',
+    sampleRate: 96_000,
+    channels: 1,
+    wav: 'pcm16',
+    args: ['-compression_level', '5', '-frame_size', '32768'],
+  },
+  {
+    name: 's16-stereo-44k-block-1000',
+    sampleRate: 44_100,
+    channels: 2,
+    wav: 'pcm16',
+    args: ['-compression_level', '5', '-frame_size', '1000'],
+  },
   {
     name: 's16-5.1-48k',
     sampleRate: 48_000,

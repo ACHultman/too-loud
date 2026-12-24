@@ -55,6 +55,9 @@ const num = (value: number, digits = 1): string =>
   `${value < 0 ? MINUS : ''}${Math.abs(value).toFixed(digits)}`;
 const orDash = (value: number | null, unit: string, digits = 1): string =>
   value === null ? 'n/a' : `${num(value, digits)} ${unit}`;
+/** Peaks carry an explicit sign: over full scale is the case worth noticing. */
+const peakText = (value: number | null, unit: string): string =>
+  value === null ? 'n/a' : `${value > 0 ? '+' : ''}${num(value, 2)} ${unit}`;
 const round = (value: number, digits = 2): number => {
   const f = 10 ** digits;
   const r = Math.round(value * f) / f;
@@ -832,7 +835,7 @@ function measurementResult(
   const pressureLines: string[] = [];
 
   if (calibration === null) {
-    pressureLines.push('Sound pressure: not estimated. ' + UNCALIBRATED_NOTE);
+    pressureLines.push(`Sound pressure: not estimated. ${UNCALIBRATED_NOTE}`);
   } else if (format.channels > 2) {
     soundPressure = {
       ...soundPressure,
@@ -907,8 +910,8 @@ function measurementResult(
     `  Loudness range        ${orDash(m.loudnessRange, 'LU')}`,
     `  Max short-term (3 s)  ${orDash(m.maxShortTerm, 'LUFS')}`,
     `  Max momentary (0.4 s) ${orDash(m.maxMomentary, 'LUFS')}`,
-    `  True peak             ${orDash(m.truePeak, 'dBTP', 2)}  (${peakOversampling})`,
-    `  Sample peak           ${orDash(m.samplePeak, 'dBFS', 2)}`,
+    `  True peak             ${peakText(m.truePeak, 'dBTP')}  (${peakOversampling})`,
+    `  Sample peak           ${peakText(m.samplePeak, 'dBFS')}`,
     ...(list.length === 0 ? [] : ['', 'On delivery:', ...outcomeLines(list)]),
     '',
     ...pressureLines,

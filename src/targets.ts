@@ -50,6 +50,8 @@ export interface SpecTarget extends Base {
 /** A platform that publishes no loudness figure of its own. */
 export interface UnpublishedTarget extends Base {
   kind: 'unpublished';
+  /** Set where the publisher says outright that it leaves levels alone. */
+  verdict?: string;
 }
 
 export type Target = NormalizingTarget | SpecTarget | UnpublishedTarget;
@@ -206,6 +208,7 @@ export const TARGETS: readonly Target[] = [
     id: 'bandcamp',
     name: 'Bandcamp',
     kind: 'unpublished',
+    verdict: 'Played as mastered. Bandcamp says it does not normalise.',
     says:
       'Bandcamp does not normalise: "We don\u2019t have a recommended LUFS level for your ' +
       'uploads. Our encoding process will leave the audio unchanged."',
@@ -333,7 +336,7 @@ export function outcome(target: Target, integrated: number, truePeak: number | n
       resultingLufs: null,
       withinTolerance: null,
       truePeakOk: null,
-      verdict: 'No published figure, so nothing to compute.',
+      verdict: target.verdict ?? 'No published figure, so nothing to compute.',
     };
   }
 

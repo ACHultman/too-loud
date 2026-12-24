@@ -124,6 +124,7 @@ test('measure_loudness: numbers, targets, and no sound pressure without a calibr
   assert.equal(out.sound_pressure.estimated_level_dba, null);
   assert.equal(out.sound_pressure.per_play, null);
   assert.match(out.sound_pressure.note, /digital levels/);
+  assert.match(out.sound_pressure.note, /No calibration was supplied/);
 
   const shown = text(result);
   assert.match(shown, /Integrated loudness\s+\u221214\.0 LUFS/);
