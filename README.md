@@ -26,7 +26,7 @@ Node 22.18 or later. Nothing is on npm; `npx` installs from GitHub and builds on
 Claude Code:
 
 ```sh
-claude mcp add too-loud -- npx -y github:ACHultman/too-loud#v0.1.0
+claude mcp add too-loud -- npx -y github:ACHultman/too-loud#v0.1.1
 ```
 
 Claude Desktop, in `claude_desktop_config.json`:
@@ -36,13 +36,13 @@ Claude Desktop, in `claude_desktop_config.json`:
   "mcpServers": {
     "too-loud": {
       "command": "npx",
-      "args": ["-y", "github:ACHultman/too-loud#v0.1.0"]
+      "args": ["-y", "github:ACHultman/too-loud#v0.1.1"]
     }
   }
 }
 ```
 
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud#v0.1.0`, or clone, `npm install`, and run `node dist/index.js`.
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud#v0.1.1`, or clone, `npm install`, and run `node dist/index.js`.
 
 Pin the tag, as above, so an update is something you choose. Use the tag and not a full 40-character commit SHA: npm 10 fails on those with "GitFetcher requires an Arborist constructor to pack a tarball". A ref name or a 12-character short SHA works on npm 10.9, 11.17 and 12.2, which are the three I tried.
 
@@ -131,7 +131,7 @@ This is arithmetic from published exposure limits, not a medical device and not 
 | `todays_dose`      | Today's log and totals, plus the last seven days against the WHO-ITU allowance.                   |
 | `clear_dose_log`   | Deletes today's entries or all of them.                                                           |
 
-Every tool has an input schema and an output schema, returns `structuredContent` alongside readable text, and reports expected failures (no such file, not audio, too large, timed out, bad calibration) as `isError` results with a short code.
+Every tool has an input schema and an output schema, returns `structuredContent` alongside readable text, and reports expected failures (no such file, not audio, too large, timed out, bad calibration) as `isError` results with a short code. A parameter the schema does not list is refused by name, not ignored. A failure that is the server's own fault is reported as one fixed sentence ending `[internal_error]`; the exception itself goes to the server's stderr and not to the model.
 
 ## Settings
 
@@ -144,6 +144,10 @@ All optional, all environment variables.
 | `TOO_LOUD_TIMEOUT_S`    | Time limit for one measurement.                        | 180                          |
 | `TOO_LOUD_FFMPEG`       | Path to ffmpeg, or `off`.                              | `ffmpeg` on the PATH, if any |
 | `TOO_LOUD_DATA_DIR`     | Where the dose log lives.                              | `~/.too-loud`                |
+
+A path in `TOO_LOUD_DATA_DIR`, in `TOO_LOUD_ALLOWED_DIRS` or in `TOO_LOUD_FFMPEG` has to be absolute, or be `~` or start with `~/`, which is expanded to your home directory (client config files do not go through a shell, so `~` would otherwise be a directory named `~`). Anything else stops the server at startup with exit code 1 and a line on stderr that names the variable: a relative path would be taken from whatever directory the client started the server in. `TOO_LOUD_FFMPEG` may also be a bare command name, which is looked up on the `PATH`. No `XDG_*` variable is read.
+
+The dose log is one file, `dose-log.json`, and more than one copy of the server may write to it: two MCP clients on one machine is two servers. Each write takes a lock file beside it (`dose-log.json.lock`) for the few milliseconds it needs. A lock older than ten seconds is treated as left by a process that died and is taken over. A writer that cannot get the lock within fifteen seconds reports `log_busy` and writes nothing. 0.1.0 had no such lock and could lose entries; see the [changelog](CHANGELOG.md).
 
 WAV (PCM and float, RF64 and BW64), AIFF, AIFF-C and FLAC (up to 32 bits) are decoded natively, in a stream, so memory does not grow with the length of the file. Other formats, and compressed audio inside a WAV or AIFF-C wrapper, go through ffmpeg if you have it, restricted to local files and a short list of audio formats so a playlist or a URL in disguise is refused. Without ffmpeg, an MP3 gets an honest "unsupported format".
 
@@ -303,7 +307,7 @@ TypeScript, strict, no build step for tests (Node runs the sources directly). Tw
 
 ### MCP Registry
 
-Not listed yet. The [MCP Registry](https://modelcontextprotocol.io/registry) holds metadata that points at a package somewhere else, and for a project that is not on npm it accepts an MCP Bundle attached to a GitHub release. So the pieces are here: `manifest.json`, `server.json`, and `npm run mcpb`, which builds `build/too-loud-0.1.0.mcpb` and a copy of `server.json` with the bundle's SHA-256 in it. `server.json` validates against the registry's schema and the manifest against the MCPB tool's. The bundle unpacks and the server in it runs. I have not installed it in Claude Desktop, and nothing has been published.
+Not listed yet. The [MCP Registry](https://modelcontextprotocol.io/registry) holds metadata that points at a package somewhere else, and for a project that is not on npm it accepts an MCP Bundle attached to a GitHub release. So the pieces are here: `manifest.json`, `server.json`, and `npm run mcpb`, which builds `build/too-loud-0.1.1.mcpb` and a copy of `server.json` with the bundle's SHA-256 in it. `server.json` validates against the registry's schema and the manifest against the MCPB tool's. The bundle unpacks and the server in it runs. Publishing a GitHub Release runs a workflow that checks the tag against `package.json`, builds the bundle on the tagged commit and attaches it with that `server.json`. I have not installed the bundle in Claude Desktop, and nothing has been published to the registry or to npm.
 
 ## Licence
 
