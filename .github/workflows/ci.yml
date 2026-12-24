@@ -134,7 +134,7 @@ jobs:
       - run: npm run test:web
       # 1.2 GB of decoded audio per browser, so one browser at a time.
       - name: An hour-long file
-        run: npm run test:web -- long.spec.ts --workers=1
+        run: npm run test:web -- long.spec.ts --workers=1 --output=test-results/long
         env:
           TOO_LOUD_LONG_MINUTES: 60
       - name: What the page weighs

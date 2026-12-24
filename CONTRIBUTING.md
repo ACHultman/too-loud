@@ -24,7 +24,7 @@ npm run build:web                  # builds site/
 npm run serve:web                  # serves it at http://127.0.0.1:4319/too-loud/
 npx playwright install chromium firefox webkit
 npm run test:web                   # builds, serves, and tests in three browsers
-TOO_LOUD_LONG_MINUTES=60 npm run test:web -- long.spec.ts --workers=1
+TOO_LOUD_LONG_MINUTES=60 npm run test:web -- long.spec.ts --workers=1 --output=test-results/long
 ```
 
 The page lives in `web/` and imports the meter, the targets, the exposure arithmetic and the wording from `src/`. Those files must not import a `node:` module; `test/web.test.ts` checks. If you change what a browser decodes, or how, rerun the tests and update the tables in [docs/web.md](docs/web.md) and the README from what they print. The tests write a format matrix and screenshots to `test-results/screenshots/`. Look at the screenshots.
