@@ -62,14 +62,16 @@ function main(): void {
   // One factory for both protocol eras; what goes wrong inside the SDK is logged to stderr.
   const handle = serve(() => createServer(config));
 
-  // stdout belongs to the protocol; anything for a human goes to stderr.
-  console.error(`${SERVER_NAME} ${SERVER_VERSION} listening on stdio`);
-
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => {
       void handle.close().finally(() => process.exit(0));
     });
   }
+
+  // stdout belongs to the protocol; anything for a human goes to stderr.
+  // Said last: whoever reads this line may act on it at once, and a signal
+  // sent before the handlers above were in place would kill the process outright.
+  console.error(`${SERVER_NAME} ${SERVER_VERSION} listening on stdio`);
 }
 
 try {
