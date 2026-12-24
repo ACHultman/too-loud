@@ -1,0 +1,58 @@
+<p>
+  That decoder returns 32-bit floats and resamples to whatever rate it is asked for, without saying
+  so. So the page reads the file's own sample rate out of its header and asks for that rate. Nothing
+  is resampled, and the samples measured are the ones in the file. When the header does not give up
+  a rate, or the browser will not work at it, the file is decoded at 48 kHz and the result says so.
+</p>
+<p>
+  What that came to, on my 20-second test master, against the server's reading of the same file:
+</p>
+<div class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">File</th>
+        <th scope="col">Difference from the server</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">WAV, 24-bit and 32-bit float, 44.1 to 96 kHz</th>
+        <td>None, to twelve decimal places, in all three engines.</td>
+      </tr>
+      <tr>
+        <th scope="row">WAV and FLAC, 16-bit</th>
+        <td>
+          None in WebKit. Chrome reads both 0.0003 dB and 0.0001 LU higher. Firefox does the same to
+          WAV and not to FLAC.
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">MP3, AAC, Opus</th>
+        <td>
+          Under 0.0002 LU and 0.0004 dB of true peak from ffmpeg 9.0.1. One exception: WebKit on a
+          22.05 kHz MP3, 0.009 LU.
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Ogg Vorbis</th>
+        <td>
+          Loudness within 0.001 LU. True peak 0.74 dB above ffmpeg's, in all three engines, which
+          agree with each other. One file, from ffmpeg's own Vorbis encoder; I have not found out
+          which side is right.
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Anything, resampled by the browser</th>
+        <td>
+          Up to 0.05 LU of integrated loudness, 0.06 dB of true peak and 0.12 dB of sample peak.
+          This only happens in the fallback above.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  The page has no "precise" true-peak mode and no playback calibration, so it never estimates sound
+  pressure. The server has both.
+</p>

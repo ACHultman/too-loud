@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="{{csp}}" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="build" content="{{build}}" />
+    <title>too-loud: how long can I listen at this level?</title>
+    <meta
+      name="description"
+      content="A level in dBA and a duration in, the NIOSH and OSHA noise dose out. Arithmetic from published limits, done in your browser."
+    />
+    <link rel="icon" href="{{icon}}" />
+    <link rel="stylesheet" href="{{styles.css}}" />
+    <script type="module" src="{{dose.js}}"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the calculator</a>
+    <header class="site-header">
+      <p class="site-name"><a href="./">too-loud</a></p>
+      <nav aria-label="Tools">
+        <ul>
+          <li><a href="./">A file</a></li>
+          <li><a href="dose.html" aria-current="page">Your ears</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main id="main">
+      <h1>How long at this level?</h1>
+      <p class="lede">
+        A sound level and a duration in, a noise dose out, under the two limits the United States
+        uses and the one written for headphones. They disagree, and the calculator shows both.
+      </p>
+
+      <form id="dose-form" class="dose-form" novalidate>
+        <div class="field">
+          <label for="level">Level, dBA</label>
+          <input
+            id="level"
+            name="level"
+            type="number"
+            inputmode="decimal"
+            min="40"
+            max="150"
+            step="0.5"
+            value="94"
+            aria-describedby="level-hint level-error"
+          />
+          <p id="level-hint" class="field-hint">
+            A-weighted sound pressure level, measured or estimated. Not LUFS.
+          </p>
+          <p id="level-error" class="field-error" hidden></p>
+        </div>
+        <fieldset class="field">
+          <legend>Duration</legend>
+          <div class="pair">
+            <label for="hours">Hours</label>
+            <input
+              id="hours"
+              name="hours"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="168"
+              step="1"
+              value="1"
+              aria-describedby="duration-error"
+            />
+            <label for="minutes">Minutes</label>
+            <input
+              id="minutes"
+              name="minutes"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="59"
+              step="1"
+              value="0"
+              aria-describedby="duration-error"
+            />
+          </div>
+          <p id="duration-error" class="field-error" hidden></p>
+        </fieldset>
+      </form>
+
+      <section
+        id="dose-result"
+        class="result"
+        aria-labelledby="dose-heading"
+        aria-live="polite"
+      ></section>
+
+      <section class="about" aria-labelledby="about-heading">
+        <h2 id="about-heading">Read this before believing it</h2>
+        <ul class="caveats">
+          <li>
+            <strong>The limits are defined for sound measured in the open</strong>, at the position
+            of the listener's head, not at the eardrum. Standards for sources close to the ear (ISO
+            11904) convert the level at the eardrum to a free-field or diffuse-field equivalent
+            first. If your number came from inside a headphone, it is not yet the number these
+            limits are written in.
+          </li>
+          <li>
+            <strong>This is not a safety device.</strong> It is arithmetic from published exposure
+            limits. It is not a medical device, it measures nothing, and it knows nothing about your
+            hearing.
+          </li>
+          <li>
+            The level is yours to supply. Nothing on this page listens to a microphone. A phone app
+            reading is rough; an error of 3 dB doubles or halves the NIOSH dose.
+          </li>
+          <li>
+            NIOSH and OSHA wrote workplace limits for a working lifetime. Applying them to music is
+            common practice and still an extrapolation. Neither marks a level below which nothing
+            happens.
+          </li>
+          <li>
+            A file's LUFS is not a sound level. The <a href="./">file meter</a> on this site reports
+            digital levels only, and will not turn one into dBA.
+          </li>
+        </ul>
+        <details>
+          <summary>Why the two daily limits disagree</summary>
+          <p id="why-differ"></p>
+        </details>
+        <details>
+          <summary>Sources</summary>
+          <ul>
+            <li>
+              <a href="https://www.cdc.gov/niosh/docs/98-126/" rel="noopener noreferrer"
+                >NIOSH (1998), Criteria for a Recommended Standard: Occupational Noise Exposure,
+                publication 98-126</a
+              >
+            </li>
+            <li>
+              <a
+                href="https://www.ecfr.gov/current/title-29/section-1910.95"
+                rel="noopener noreferrer"
+                >OSHA, 29 CFR 1910.95 and Appendix A</a
+              >
+            </li>
+            <li>
+              <a href="https://www.itu.int/rec/T-REC-H.870" rel="noopener noreferrer"
+                >ITU-T H.870 (03/2022), Guidelines for safe listening devices/systems</a
+              >
+            </li>
+          </ul>
+        </details>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        By Adam Hultman. MIT licence. Source, tests and the MCP server:
+        <a href="https://github.com/ACHultman/too-loud" rel="noopener noreferrer"
+          >github.com/ACHultman/too-loud</a
+        >. Version {{version}}, build {{build}}.
+      </p>
+    </footer>
+  </body>
+</html>
