@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, mock, test } from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
@@ -399,7 +399,17 @@ for (const { era, mode, negotiated } of ERAS) {
       assert.equal(result.isError, true);
       assert.match(text(result), /not valid JSON.*\[log_unreadable\]/);
       writeFileSync(path.join(dataDir, 'dose-log.json'), '{"version":1,"entries":[{"junk":true}]}');
-      assert.deepEqual(data<Today>(await call('todays_dose', {})).entries, []);
+      // An entry it cannot read is not skipped: the next write would erase it for good.
+      const junk = await call('todays_dose', {});
+      assert.equal(junk.isError, true);
+      assert.match(text(junk), /not one this version of too-loud can read.*\[log_unreadable\]/);
+      const refused = await call('log_exposure', { level_dba: 94, minutes: 30 });
+      assert.equal(refused.isError, true);
+      assert.equal(
+        readFileSync(path.join(dataDir, 'dose-log.json'), 'utf8'),
+        '{"version":1,"entries":[{"junk":true}]}',
+      );
+      rmSync(path.join(dataDir, 'dose-log.json'));
     });
 
     test('measure_loudness: true peak is BS.1770 Annex 2 unless "precise" is asked for', async () => {

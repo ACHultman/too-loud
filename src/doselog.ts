@@ -138,15 +138,30 @@ export class DoseLog {
       if (codeOf(error) === 'ENOENT') return [];
       throw new UserError('log_unreadable', `Could not read the dose log at ${this.file}.`);
     }
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(text) as Partial<LogFile>;
-      return Array.isArray(parsed.entries) ? parsed.entries.filter(isEntry) : [];
+      parsed = JSON.parse(text);
     } catch {
       throw new UserError(
         'log_unreadable',
         `The dose log at ${this.file} is not valid JSON. Move it aside to start a new one.`,
       );
     }
+    // Anything else in the file is refused, not read as "no entries". The next
+    // write replaces the whole file, so a log taken for empty, or an entry
+    // skipped because it could not be read, would be exposure quietly erased.
+    const file = parsed as Partial<Record<keyof LogFile, unknown>> | null;
+    const entries = typeof file === 'object' && file !== null ? file.entries : undefined;
+    const known = file?.version === undefined || file.version === 1;
+    if (!known || !Array.isArray(entries) || !entries.every(isEntry)) {
+      throw new UserError(
+        'log_unreadable',
+        `The dose log at ${this.file} is not one this version of too-loud can read` +
+          (known ? '' : ' (it says it is a newer format)') +
+          '. Nothing was changed. Move it aside to start a new one.',
+      );
+    }
+    return entries;
   }
 
   /** Called with the lock held. `stillMine` is asked last, just before the file is replaced. */

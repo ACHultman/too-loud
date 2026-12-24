@@ -150,3 +150,40 @@ test('a log written by v0.1.0 still loads, and is added to', async () => {
   assert.equal(after.length, 3);
   assert.deepEqual(after.slice(0, 2), old.entries);
 });
+
+test('a file that is not a dose log this version can read is refused, never treated as empty and overwritten', async () => {
+  const valid = {
+    id: 'a',
+    loggedAt: now.toISOString(),
+    day: localDay(now),
+    levelDba: 94,
+    minutes: 30,
+    basis: 'measured',
+  };
+  const cases: [string, unknown][] = [
+    ['an object with no entries', {}],
+    ['entries that are not a list', { version: 1, entries: 'none' }],
+    ['a newer format', { version: 2, entries: [valid] }],
+    ['an entry with no level', { version: 1, entries: [valid, { ...valid, levelDba: undefined }] }],
+    ['an entry that is not an object', { version: 1, entries: [valid, null] }],
+    ['a list at the top', [valid]],
+    ['null', null],
+  ];
+  for (const [what, content] of cases) {
+    const dir = freshDir(root);
+    mkdirSync(dir, { recursive: true });
+    const log = new DoseLog(dir);
+    const body = JSON.stringify(content);
+    writeFileSync(log.file, body);
+    const unreadable = (error: unknown): boolean =>
+      error instanceof UserError &&
+      error.code === 'log_unreadable' &&
+      error.message.includes(log.file) &&
+      /Move it aside/.test(error.message);
+    await assert.rejects(log.read(), unreadable, what);
+    await assert.rejects(log.add(entry('must not replace it'), now), unreadable, what);
+    await assert.rejects(log.clear('today', now), unreadable, what);
+    assert.equal(readFileSync(log.file, 'utf8'), body, `${what}: the file is untouched`);
+    assert.deepEqual(readdirSync(dir), ['dose-log.json'], what);
+  }
+});
