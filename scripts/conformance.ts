@@ -1,8 +1,18 @@
 /**
  * Runs the EBU Tech 3341 / 3342 minimum-requirements cases and prints the
  * results as a Markdown table. `npm run conformance`.
+ *
+ * With TOO_LOUD_EBU_DIR set to a directory holding the EBU loudness test set,
+ * the four authentic-programme cases are measured too.
  */
-import { type CaseResult, NOT_RUN, passes, runAll } from '../test/conformance-cases.ts';
+import {
+  AUTHENTIC,
+  type CaseResult,
+  ebuDirectory,
+  passes,
+  runAll,
+  runAuthentic,
+} from '../test/conformance-cases.ts';
 
 const fmt = (n: number): string => (Object.is(n, -0) ? 0 : n).toFixed(2);
 
@@ -17,6 +27,9 @@ function tolerance(result: CaseResult): string {
 }
 
 const results = runAll();
+// Opt-in: the EBU's own recordings, if TOO_LOUD_EBU_DIR says where they are.
+const ebu = ebuDirectory();
+if (ebu !== null) results.push(...(await runAuthentic(ebu)));
 console.log('| Doc | Case | Signal | Quantity | Expected | Measured | Tolerance | |');
 console.log('| --- | --- | --- | --- | --- | --- | --- | --- |');
 for (const r of results) {
@@ -25,8 +38,13 @@ for (const r of results) {
       `${measured(r)} | ${tolerance(r)} | ${passes(r) ? 'pass' : 'FAIL'} |`,
   );
 }
-for (const skipped of NOT_RUN) {
-  console.log(`| ${skipped.doc} | ${skipped.id} | ${skipped.why} | | | not run | | |`);
+if (ebu === null) {
+  for (const skipped of AUTHENTIC) {
+    console.log(
+      `| ${skipped.doc} | ${skipped.id} | ${skipped.signal} (EBU recording, not redistributable) | ` +
+        `${skipped.quantity} | ${skipped.expected.toFixed(1)} ${skipped.unit} | not run | | |`,
+    );
+  }
 }
 
 const failed = results.filter((r) => !passes(r));
