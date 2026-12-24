@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type Measurement, measureFile } from '../src/analyze.ts';
 import { readExtended80 } from '../src/audio/aiff.ts';
-import { FlacSource } from '../src/audio/flac.ts';
+import { bufferReader, openFlac } from '../src/audio/flac.ts';
 import { UserError } from '../src/audio/types.ts';
 import { encodeAiff, FIXTURES, LIMITS, OPEN, scratchDir } from './helpers.ts';
 import { encodeWav, noise, type Signal, tones } from './signals.ts';
@@ -122,12 +122,13 @@ test('WAV: compressed audio in a WAV container is refused by name', async () => 
 
 test('WAV: a truncated file is measured as far as it goes, and says so', async () => {
   const whole = encodeWav(reference, 48_000, 'pcm16');
-  const { measurement } = await measureFile(
+  const { measurement, notes } = await measureFile(
     write('cut.wav', whole.subarray(0, 44 + 48_000 * 4 * 2 + 3)),
     OPEN,
     LIMITS,
   );
   assert.ok(Math.abs(measurement.durationSeconds - 2) < 1e-9);
+  assert.match(notes.join(' '), /ends before its header says/);
 });
 
 test('WAV: a header with no audio after it is an empty file', async () => {
@@ -135,6 +136,167 @@ test('WAV: a header with no audio after it is an empty file', async () => {
     measureFile(write('empty.wav', encodeWav([new Float64Array(0)], 48_000)), OPEN, LIMITS),
     'empty_file',
   );
+});
+
+/** A RIFF-style chunk: id, little-endian size, body, pad byte if odd. */
+function chunk(id: string, body: Buffer, declaredSize = body.length): Buffer {
+  const header = Buffer.alloc(8);
+  header.write(id, 0, 'latin1');
+  header.writeUInt32LE(declaredSize, 4);
+  return Buffer.concat([header, body, Buffer.alloc(body.length % 2)]);
+}
+
+function riff(magic: string, ...chunks: Buffer[]): Buffer {
+  const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), ...chunks]);
+  const header = Buffer.alloc(8);
+  header.write(magic, 0, 'latin1');
+  header.writeUInt32LE(magic === 'RIFF' ? body.length : 0xffffffff, 4);
+  return Buffer.concat([header, body]);
+}
+
+/** The fmt and data chunks of the 16-bit reference tone, to rearrange. */
+function referenceChunks(): { fmt: Buffer; pcm: Buffer } {
+  const plain = encodeWav(reference, 48_000, 'pcm16');
+  return { fmt: chunk('fmt ', plain.subarray(20, 36)), pcm: plain.subarray(44) };
+}
+
+async function measuresAsReference(name: string, file: Buffer): Promise<string> {
+  const { measurement, format, notes } = await measureFile(write(name, file), OPEN, LIMITS);
+  assert.ok(Math.abs(measurement.durationSeconds - 5) < 1e-9, String(measurement.durationSeconds));
+  assert.ok(Math.abs(measurement.integrated! - -20) < 0.05, String(measurement.integrated));
+  assert.deepEqual(notes, []);
+  return format.container;
+}
+
+test('WAV: a data chunk that comes before the fmt chunk', async () => {
+  const { fmt, pcm } = referenceChunks();
+  // An odd-sized chunk in between, so the walk past the audio has to honour padding too.
+  const file = riff('RIFF', chunk('data', pcm), chunk('note', Buffer.from('odd')), fmt);
+  assert.equal(await measuresAsReference('data-first.wav', file), 'wav');
+});
+
+test('WAV: a data length of 0xFFFFFFFF from a streaming writer means "to the end"', async () => {
+  const { fmt, pcm } = referenceChunks();
+  const file = riff('RIFF', fmt, chunk('data', pcm, 0xffffffff));
+  assert.equal(await measuresAsReference('streamed.wav', file), 'wav');
+});
+
+test('WAV: RF64 and BW64 take the data length from ds64', async () => {
+  const { fmt, pcm } = referenceChunks();
+  const ds64 = Buffer.alloc(28);
+  ds64.writeBigUInt64LE(BigInt(pcm.length + 100), 0);
+  ds64.writeBigUInt64LE(BigInt(pcm.length), 8);
+  ds64.writeBigUInt64LE(BigInt(pcm.length / 4), 16);
+  // Something after the audio, which a reader ignoring ds64 would measure as noise.
+  const trailer = chunk('junk', Buffer.alloc(4000, 0x7f));
+  for (const magic of ['RF64', 'BW64']) {
+    const file = riff(magic, chunk('ds64', ds64), fmt, chunk('data', pcm, 0xffffffff), trailer);
+    assert.equal(await measuresAsReference(`${magic}.wav`, file), 'wav (RF64)');
+  }
+});
+
+test('WAV: 32-bit integer and 64-bit float', async () => {
+  const frames = 48_000;
+  const fmt = (tag: number, bytes: number): Buffer => {
+    const body = Buffer.alloc(16);
+    body.writeUInt16LE(tag, 0);
+    body.writeUInt16LE(1, 2);
+    body.writeUInt32LE(48_000, 4);
+    body.writeUInt32LE(48_000 * bytes, 8);
+    body.writeUInt16LE(bytes, 12);
+    body.writeUInt16LE(bytes * 8, 14);
+    return chunk('fmt ', body);
+  };
+  const s32 = Buffer.alloc(frames * 4);
+  const f64 = Buffer.alloc(frames * 8);
+  for (let i = 0; i < frames; i++) {
+    const v = 0.25 * Math.sin((2 * Math.PI * i) / 48);
+    s32.writeInt32LE(Math.round(v * 2 ** 31), i * 4);
+    f64.writeDoubleLE(v, i * 8);
+  }
+  const a = await measureFile(
+    write('s32.wav', riff('RIFF', fmt(1, 4), chunk('data', s32))),
+    OPEN,
+    LIMITS,
+  );
+  const b = await measureFile(
+    write('f64.wav', riff('RIFF', fmt(3, 8), chunk('data', f64))),
+    OPEN,
+    LIMITS,
+  );
+  assert.equal(a.format.encoding, 'pcm_s32le');
+  assert.equal(b.format.encoding, 'pcm_f64le');
+  for (const { measurement } of [a, b]) {
+    assert.ok(Math.abs(measurement.samplePeak! - -12.04) < 0.01, String(measurement.samplePeak));
+  }
+  assert.ok(Math.abs(a.measurement.integrated! - b.measurement.integrated!) < 1e-6);
+});
+
+test(
+  'WAV and AIFF-C holding a codec that is not PCM go to ffmpeg when it is there',
+  { skip: !hasFfmpeg },
+  async () => {
+    const pcm = write('for-codecs.wav', encodeWav(reference, 48_000, 'pcm16'));
+    for (const [name, args] of [
+      ['adpcm.wav', ['-c:a', 'adpcm_ms']],
+      ['mulaw.wav', ['-c:a', 'pcm_mulaw']],
+      ['mulaw.aifc', ['-c:a', 'pcm_mulaw', '-f', 'aiff']],
+    ] as const) {
+      const file = path.join(dir, name);
+      execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', pcm, ...args, file]);
+      const { format, measurement } = await measureFile(file, withFfmpeg, LIMITS);
+      assert.equal(format.decoder, 'ffmpeg', name);
+      assert.ok(
+        Math.abs(measurement.integrated! - -20) < 0.5,
+        `${name}: ${measurement.integrated}`,
+      );
+      // Without ffmpeg the refusal still names what is in the file.
+      await assert.rejects(
+        measureFile(file, { ...OPEN, env: { TOO_LOUD_FFMPEG: 'off' } }, LIMITS),
+        /compress/,
+      );
+    }
+  },
+);
+
+test('AIFF-C: 32-bit float, with the sound chunk ahead of the common chunk', async () => {
+  const frames = 48_000;
+  const data = Buffer.alloc(8 + frames * 4);
+  for (let i = 0; i < frames; i++) {
+    data.writeFloatBE(0.5 * Math.sin((2 * Math.PI * i) / 48), 8 + i * 4);
+  }
+  const comm = Buffer.alloc(18 + 4 + 2);
+  comm.writeUInt16BE(1, 0);
+  comm.writeUInt32BE(frames, 2);
+  comm.writeUInt16BE(32, 6);
+  comm.writeUInt16BE(16383 + 15, 8);
+  comm.writeBigUInt64BE(BigInt(48_000) << 48n, 10);
+  comm.write('fl32', 18, 'latin1');
+  const bigChunk = (id: string, body: Buffer): Buffer => {
+    const header = Buffer.alloc(8);
+    header.write(id, 0, 'latin1');
+    header.writeUInt32BE(body.length, 4);
+    return Buffer.concat([header, body, Buffer.alloc(body.length % 2)]);
+  };
+  const body = Buffer.concat([
+    Buffer.from('AIFC', 'latin1'),
+    bigChunk('FVER', Buffer.from([0xa2, 0x80, 0x51, 0x40])),
+    bigChunk('ANNO', Buffer.from('odd')),
+    bigChunk('SSND', data),
+    bigChunk('COMM', comm),
+  ]);
+  const form = Buffer.alloc(8);
+  form.write('FORM', 0, 'latin1');
+  form.writeUInt32BE(body.length, 4);
+  const { format, measurement } = await measureFile(
+    write('fl32.aifc', Buffer.concat([form, body])),
+    OPEN,
+    LIMITS,
+  );
+  assert.equal(format.encoding, 'pcm_f32be');
+  assert.equal(format.sampleRate, 48_000);
+  assert.equal(measurement.frames, frames);
+  assert.ok(Math.abs(measurement.samplePeak! - -6.02) < 0.01, String(measurement.samplePeak));
 });
 
 test('AIFF and AIFF-C (sowt) decode to the same thing as WAV', async () => {
@@ -165,12 +327,12 @@ test('AIFF: 80-bit extended sample rates', () => {
 const flacFixtures = readdirSync(FIXTURES).filter((name) => name.endsWith('.flac'));
 
 test('FLAC: there are fixtures to test', () => {
-  assert.ok(flacFixtures.length >= 6);
+  assert.ok(flacFixtures.length >= 9);
 });
 
 for (const name of flacFixtures) {
   test(`FLAC: ${name} decodes to audio matching the MD5 in its header`, async () => {
-    const source = new FlacSource(readFileSync(path.join(FIXTURES, name)));
+    const source = await openFlac(bufferReader(readFileSync(path.join(FIXTURES, name))));
     let frames = 0;
     let energy = 0;
     // The generator throws at the end if the decoded PCM does not hash to the
@@ -195,7 +357,8 @@ test('FLAC: one flipped bit in the audio is caught', async () => {
     const damaged = Buffer.from(bytes);
     damaged[position]! ^= 0x10;
     try {
-      for await (const block of new FlacSource(damaged).blocks()) assert.ok(block.frames > 0);
+      const source = await openFlac(bufferReader(damaged));
+      for await (const block of source.blocks()) assert.ok(block.frames > 0);
     } catch (error) {
       assert.ok(error instanceof UserError);
       assert.equal(error.code, 'corrupt_file');
@@ -244,7 +407,7 @@ test(
     for (const name of flacFixtures) {
       const flac = path.join(FIXTURES, name);
       const wav = path.join(dir, `${name}.wav`);
-      const bits = name.startsWith('s24') ? 'pcm_s24le' : 'pcm_s16le';
+      const bits = `pcm_${name.slice(0, 3)}le`;
       execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', flac, '-c:a', bits, wav]);
       const a = await measureFile(flac, OPEN, LIMITS);
       const b = await measureFile(wav, OPEN, LIMITS);

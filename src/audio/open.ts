@@ -1,11 +1,12 @@
 import { constants } from 'node:fs';
-import { type FileHandle, open, readFile, realpath, stat } from 'node:fs/promises';
+import { type FileHandle, open, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openAiff } from './aiff.ts';
 import { ffmpegAvailable, ffmpegTools, openWithFfmpeg } from './ffmpeg.ts';
-import { FlacSource } from './flac.ts';
-import { type AudioSource, UserError } from './types.ts';
+import { fileReader, openFlac } from './flac.ts';
+import { type AudioSource, UnsupportedCodecError, UserError } from './types.ts';
 import { openWav } from './wav.ts';
 
 export interface OpenOptions {
@@ -18,8 +19,6 @@ export interface OpenOptions {
 
 const GIB = 1024 ** 3;
 const DEFAULT_MAX_BYTES = 2 * GIB;
-/** FLAC is decoded from memory, so it gets a tighter ceiling than streamed PCM. */
-const MAX_FLAC_BYTES = GIB;
 
 export function openOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): OpenOptions {
   const megabytes = Number(env.TOO_LOUD_MAX_FILE_MB);
@@ -44,32 +43,83 @@ function isInside(dir: string, file: string): boolean {
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
+/** `\\?\C:\...`: Windows' long-path spelling of an ordinary local path. */
+const EXTENDED_DRIVE_PATH = /^\\\\\?\\[a-z]:\\/i;
+
 /**
- * Turn what the caller typed into the one real file it names.
- *
- * The rules are the ones a careful local file tool would apply: an absolute
- * path (or ~/), no network locations, symlinks resolved before any check, and
- * only a regular file at the end of it. Nothing is read from the file except
- * to decode audio, and nothing but numbers comes back out.
+ * What the caller typed, as an absolute local path, before the file system is
+ * consulted. `rules` is the platform's path module; passing `path.win32` or
+ * `path.posix` lets either set of rules be tested anywhere.
  */
-export async function resolveAudioPath(input: string, options: OpenOptions): Promise<string> {
+export function localPath(
+  input: string,
+  home: string = os.homedir(),
+  rules: path.PlatformPath = path,
+): string {
   if (input.includes('\0')) throw new UserError('bad_path', 'The path contains a NUL byte.');
+  const windows = rules === path.win32;
   let candidate = input.trim();
-  if (candidate === '~' || candidate.startsWith('~/') || candidate.startsWith('~\\')) {
-    candidate = path.join(os.homedir(), candidate.slice(1));
+
+  // MCP clients deal in file: URIs. One that names a local file is a local path.
+  if (/^file:/i.test(candidate)) {
+    if (!/^file:\/\//i.test(candidate)) {
+      throw new UserError('bad_path', 'A file: URI must be absolute: file:///path/to/file.');
+    }
+    let url: URL;
+    try {
+      url = new URL(candidate);
+    } catch {
+      throw new UserError('bad_path', 'That file: URI is malformed.');
+    }
+    if (url.hostname !== '' && url.hostname !== 'localhost') {
+      throw new UserError('bad_path', 'Network paths are not read. Copy the file locally.');
+    }
+    url.hostname = '';
+    try {
+      candidate = fileURLToPath(url, { windows });
+    } catch {
+      throw new UserError('bad_path', 'That file: URI does not name a local path.');
+    }
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+
+  if (candidate === '~' || candidate.startsWith('~/') || candidate.startsWith('~\\')) {
+    candidate = rules.join(home, candidate.slice(1));
+  }
+  // Two letters or more: a single letter before a colon is a Windows drive.
+  if (/^[a-z][a-z0-9+.-]+:\/\//i.test(candidate)) {
     throw new UserError('bad_path', 'That is a URL. I only read local files.');
   }
-  if (/^[\\/]{2}/.test(candidate)) {
-    throw new UserError('bad_path', 'Network (UNC) paths are not read. Copy the file locally.');
+  if (/^[\\/]{2}/.test(candidate) && !(windows && EXTENDED_DRIVE_PATH.test(candidate))) {
+    throw new UserError(
+      'bad_path',
+      'Network (UNC) and device paths are not read. Copy the file locally.',
+    );
   }
-  if (!path.isAbsolute(candidate)) {
+  // On Windows \music\a.wav counts as absolute but is relative to whichever
+  // drive is current, so there a drive letter is required too.
+  const rooted = windows
+    ? /^[a-z]:[\\/]/i.test(candidate) || EXTENDED_DRIVE_PATH.test(candidate)
+    : rules.isAbsolute(candidate);
+  if (!rooted) {
     throw new UserError(
       'bad_path',
       `Give an absolute path. "${input}" is relative, and I cannot know what it is relative to.`,
     );
   }
+  return candidate;
+}
+
+/**
+ * Turn what the caller typed into the one real file it names.
+ *
+ * The rules are the ones a careful local file tool would apply: an absolute
+ * path (or ~/, or a file: URI for one), no network locations, symlinks
+ * resolved before any check, and only a regular file at the end of it.
+ * Nothing is read from the file except to decode audio, and nothing but
+ * numbers comes back out.
+ */
+export async function resolveAudioPath(input: string, options: OpenOptions): Promise<string> {
+  const candidate = localPath(input);
 
   let resolved: string;
   try {
@@ -83,6 +133,11 @@ export async function resolveAudioPath(input: string, options: OpenOptions): Pro
       throw new UserError('permission_denied', `Not allowed to read ${candidate}.`);
     }
     throw new UserError('bad_path', `Could not resolve ${candidate}: ${code ?? 'unknown error'}.`);
+  }
+
+  // On Windows a link can point at a share. Where it led is what counts.
+  if (/^[\\/]{2}/.test(resolved) && !EXTENDED_DRIVE_PATH.test(resolved)) {
+    throw new UserError('bad_path', 'That path leads to a network location, which is not read.');
   }
 
   if (options.allowedDirs.length > 0) {
@@ -110,7 +165,8 @@ type Kind = 'wav' | 'aiff' | 'flac' | 'unknown';
 
 function sniff(head: Buffer): Kind {
   const tag = (start: number): string => head.toString('latin1', start, start + 4);
-  if ((tag(0) === 'RIFF' || tag(0) === 'RF64') && tag(8) === 'WAVE') return 'wav';
+  // BW64 (ITU-R BS.2088) is RF64 under another name.
+  if (['RIFF', 'RF64', 'BW64'].includes(tag(0)) && tag(8) === 'WAVE') return 'wav';
   if (tag(0) === 'FORM' && (tag(8) === 'AIFF' || tag(8) === 'AIFC')) return 'aiff';
   if (tag(0) === 'fLaC') return 'flac';
   return 'unknown';
@@ -120,9 +176,17 @@ function sniff(head: Buffer): Kind {
 async function isTaggedFlac(file: FileHandle, head: Buffer): Promise<boolean> {
   if (head.toString('latin1', 0, 3) !== 'ID3' || head.length < 10) return false;
   const size = (head[6]! << 21) | (head[7]! << 14) | (head[8]! << 7) | head[9]!;
+  const footer = head[5]! & 0x10 ? 10 : 0;
   const marker = Buffer.alloc(4);
-  await file.read(marker, 0, 4, 10 + size);
+  await file.read(marker, 0, 4, 10 + size + footer);
   return marker.toString('latin1') === 'fLaC';
+}
+
+function openNative(kind: Kind, file: FileHandle, size: number): Promise<AudioSource> | null {
+  if (kind === 'wav') return openWav(file, size);
+  if (kind === 'aiff') return openAiff(file, size);
+  if (kind === 'flac') return openFlac(fileReader(file));
+  return null;
 }
 
 /** Open a local audio file for decoding. The caller must `close()` the result. */
@@ -165,27 +229,21 @@ export async function openAudio(
     let kind = sniff(head);
     if (kind === 'unknown' && (await isTaggedFlac(file, head))) kind = 'flac';
 
-    if (kind === 'wav')
-      return { source: await openWav(file, info.size), path: resolved, bytes: info.size };
-    if (kind === 'aiff')
-      return { source: await openAiff(file, info.size), path: resolved, bytes: info.size };
-
-    if (kind === 'flac') {
-      if (info.size > MAX_FLAC_BYTES) {
-        throw new UserError(
-          'file_too_large',
-          `FLAC is decoded from memory and this one is ${formatBytes(info.size)}; ` +
-            `the limit for FLAC is ${formatBytes(MAX_FLAC_BYTES)}.`,
-        );
-      }
-      const data = await readFile(file, { signal });
-      await file.close();
-      return { source: new FlacSource(data), path: resolved, bytes: info.size };
+    // A WAV or AIFF can wrap a codec the native readers do not decode (ADPCM,
+    // mu-law, MP3). Say so by name unless ffmpeg is there to read it instead.
+    let refusal: UnsupportedCodecError | null = null;
+    try {
+      const source = await openNative(kind, file, info.size);
+      if (source) return { source, path: resolved, bytes: info.size };
+    } catch (error) {
+      if (!(error instanceof UnsupportedCodecError)) throw error;
+      refusal = error;
     }
 
     await file.close();
     const tools = ffmpegTools(options.env);
     if (!(await ffmpegAvailable(tools)) || !tools) {
+      if (refusal) throw refusal;
       throw new UserError(
         'unsupported_format',
         `${path.basename(resolved)} is not WAV, AIFF or FLAC, which are the formats read ` +
