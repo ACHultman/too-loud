@@ -111,3 +111,103 @@ jobs:
             "github:${GITHUB_REPOSITORY}#${SHA:0:12}" --version)
           echo "npm $(npm --version) installed $got, expected $want"
           test "$got" = "$want"
+
+  web:
+    # The web page is the same measurement built for a browser. This builds it,
+    # runs it in Chromium, Firefox and WebKit at desktop and phone sizes, and
+    # compares every figure with what the Node code reads from the same samples.
+    name: The web page, in three browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # ffmpeg makes the MP3, AAC, Vorbis and Opus fixtures, and is the
+      # server-side decoder the browsers' readings are put beside.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:web
+      # 1.2 GB of decoded audio per browser, so one browser at a time.
+      - name: An hour-long file
+        run: npm run test:web -- long.spec.ts --workers=1
+        env:
+          TOO_LOUD_LONG_MINUTES: 60
+      - name: What the page weighs
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          npm run --silent build:web >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the screenshots and the format matrix
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-test-results
+          path: test-results/
+          retention-days: 14
+      - name: Hand the built page to the deploy job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/
+
+  deploy:
+    # Only from main, and only after every other job is green.
+    name: Publish the page to GitHub Pages
+    needs: [test, audit, install, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  live:
+    # The same browser tests again, pointed at what was just published.
+    name: The published page, in three browsers
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOO_LOUD_SITE_URL: ${{ needs.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # The CDN can serve the previous page for a little while. Wait for this commit's.
+      - name: Wait for this build to be the one served
+        run: |
+          want="${GITHUB_SHA:0:12}"
+          for attempt in $(seq 1 60); do
+            got=$(curl -fsS "$TOO_LOUD_SITE_URL" | sed -n 's/.*<meta name="build" content="\([^"]*\)".*/\1/p' || true)
+            echo "attempt $attempt: serving ${got:-nothing}, want $want"
+            test "$got" = "$want" && exit 0
+            sleep 10
+          done
+          exit 1
+      - run: npm run test:web
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-test-results
+          path: test-results/
+          retention-days: 14

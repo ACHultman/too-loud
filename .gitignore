@@ -3,3 +3,7 @@ dist/
 *.tgz
 .DS_Store
 build/
+site/
+web/tests/.fixtures/
+test-results/
+playwright-report/

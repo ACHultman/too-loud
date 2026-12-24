@@ -23,7 +23,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "npm run build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web && tsc --noEmit -p web/tests",
+    "build:web": "node scripts/build-web.mjs",
+    "serve:web": "node scripts/serve-web.mjs",
+    "test:web": "playwright test -c web/tests",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "npm run build && node --test \"test/**/*.test.ts\"",
