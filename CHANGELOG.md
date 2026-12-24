@@ -17,6 +17,7 @@ A hardening release. One fix matters more than the rest.
 - A dose-log directory that cannot be created or written is reported as `log_unwritable`, naming the directory and the system's error code.
 - A request the client cancelled is answered `Cancelled.` whatever the SDK aborted it with, and is not logged as a fault.
 - The server passes an `onerror` to the SDK, so a failure while setting up a connection is written to stderr instead of vanishing.
+- The SIGINT and SIGTERM handlers are installed before the `listening on stdio` line is written, so a signal sent as soon as that line appears closes the transport and exits 0 instead of killing the process.
 - `--version` and `--help` no longer call `process.exit()` straight after writing, which could cut off output going down a pipe.
 
 ### Changed: behaviour you may notice
