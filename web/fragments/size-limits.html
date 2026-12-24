@@ -1,0 +1,17 @@
+<p>
+  A browser decodes a whole file at once, into memory, at four bytes a sample. An hour of stereo at
+  44.1 kHz is 1.2 GB decoded. I measured that hour as FLAC, MP3 and WAV on a 48 GB Apple M5 Pro: 7
+  to 9 seconds in Chrome, 13 to 19 in Firefox, 8 to 9 in WebKit, with the tab still painting. Memory
+  rose by roughly 3 GB in Chrome, 2 GB in Firefox and between 3 and 7 GB in WebKit while it ran.
+</p>
+<p>
+  So the page stops before it starts in two cases: a file over 1,536 MB, or one that would decode to
+  more than 2,048 MB, which is 1 hour 41 minutes of stereo at 44.1 kHz and less at higher rates.
+  With that stop removed, three hours worked on the same machine and took 6 to 9 GB. The same hour
+  takes 11 to 21 seconds on a 16 GB Linux test machine. I have not tried a machine with 8 GB, and I
+  have not tried a real phone, where I would expect the limit to be much lower.
+</p>
+<p>
+  The measuring itself runs in a worker, a piece at a time, and holds a few megabytes. The MCP
+  server reads files as a stream and has none of these limits.
+</p>

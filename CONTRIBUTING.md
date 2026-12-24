@@ -17,6 +17,20 @@ npm run pedant                     # the mcp-pedant audit CI runs
 
 Tests run the TypeScript sources directly, and the built server over real stdio. The tool suite and the stdio suite run twice, once per protocol era (2026-07-28 and the 2025 handshake): the SDK client defaults to the old one, so a test that does not ask for the new one never exercises it. `test/concurrency.test.ts` starts six servers on one dose log. CI runs all of it on Linux, macOS and Windows under Node 22 and 24, audits the built server with mcp-pedant, and installs from git with `npx` on npm 10, 11 and 12.
 
+## The web page
+
+```sh
+npm run build:web                  # builds site/
+npm run serve:web                  # serves it at http://127.0.0.1:4319/too-loud/
+npx playwright install chromium firefox webkit
+npm run test:web                   # builds, serves, and tests in three browsers
+TOO_LOUD_LONG_MINUTES=60 npm run test:web -- long.spec.ts --workers=1 --output=test-results/long
+```
+
+The page lives in `web/` and imports the meter, the targets, the exposure arithmetic and the wording from `src/`. Those files must not import a `node:` module; `test/web.test.ts` checks. If you change what a browser decodes, or how, rerun the tests and update the tables in [docs/web.md](docs/web.md) and the README from what they print. The tests write a format matrix and screenshots to `test-results/screenshots/`. Look at the screenshots.
+
+The page may not load anything from another origin, and may not contain an inline script or style: its Content-Security-Policy would refuse them and a test would fail.
+
 ## Rules I hold myself to
 
 - **Numbers come from documents.** A filter coefficient, a limit or a delivery target has a source, and the source is cited next to it. If a publisher does not state a figure, the code says so and computes nothing.
@@ -35,6 +49,8 @@ Add it to `src/targets.ts` with the publisher's own wording, a link to the publi
 The version lives in `package.json`, `package-lock.json`, `manifest.json`, `server.json` and the install commands in the README; a test fails if they disagree or if `CHANGELOG.md` has no entry for it. Tags are `v` plus the version, annotated, on the merge commit on `main`.
 
 Publishing a GitHub Release for the tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version in `package.json`, runs `npm run check` on the tagged commit, builds the MCP Bundle and attaches it with a `server.json` carrying its SHA-256. Nothing goes to npm or to the MCP Registry.
+
+The web page is not part of a release. CI publishes it from `main` after every green run, and its footer names the version and the commit it was built from.
 
 ## The README picture
 

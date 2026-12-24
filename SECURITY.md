@@ -34,6 +34,15 @@ The caller is a language model, and the path it passes may have come from a web 
 - **Whoever starts the server.** The environment variables are trusted. So is the MCP client.
 - **Slow files.** A file built to be expensive to decode will use a CPU core until the time limit.
 
+## The web page
+
+<https://achultman.github.io/too-loud/> is static files on GitHub Pages. It has no backend. A file you give it is read, decoded and measured inside the tab.
+
+- **Its policy forbids connections.** Each page carries a Content-Security-Policy with `default-src 'none'` and `connect-src 'none'`: scripts and styles only from the site itself, nothing inline, and no `fetch`, XHR, WebSocket or beacon to anywhere. A browser test records every request the page makes, and tries a `fetch` and an image request to another origin from inside it to see them refused.
+- **File names and contents are never parsed as HTML.** Everything the page writes into itself goes in as text.
+- **The decoder is the browser's.** A hostile audio file is parsed by the browser's native media code, in the browser's sandbox, not by anything in this repository.
+- **What it does not defend against.** The policy is a `<meta>` element, because GitHub Pages cannot send headers, so it cannot stop another site framing the page. Whoever controls this repository or GitHub Pages controls what the page does; the footer names the commit it was built from. GitHub sees the request for the page itself, like any host.
+
 ## Installing
 
 Nothing is on npm. Installing from GitHub with `npx` runs this repository's build on your machine, along with whatever its dependencies do at install time. Pin a tag, and read the code if that matters to you.

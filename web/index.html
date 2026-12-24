@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="{{csp}}" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="build" content="{{build}}" />
+    <title>too-loud: is this file too loud for Spotify?</title>
+    <meta
+      name="description"
+      content="Drop an audio file and get its LUFS, loudness range and true peak, and what Spotify, Apple Music and the rest will do with it. Measured in your browser. The file never leaves your machine."
+    />
+    <link rel="icon" href="{{icon}}" />
+    <link rel="stylesheet" href="{{styles.css}}" />
+    <script type="module" src="{{main.js}}"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the tool</a>
+    <header class="site-header">
+      <p class="site-name"><a href="./">too-loud</a></p>
+      <nav aria-label="Tools">
+        <ul>
+          <li><a href="./" aria-current="page">A file</a></li>
+          <li><a href="dose.html">Your ears</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main id="main">
+      <h1>Is this file too loud?</h1>
+      <p class="lede">
+        Drop an audio file. I measure its loudness the way the streaming services do (ITU-R BS.1770,
+        EBU R 128) and say what each of them will do with it.
+      </p>
+      <p class="privacy">
+        <strong>The file never leaves your machine.</strong> It is decoded and measured in this tab,
+        there is no server and no analytics, and this page makes no network request once it has
+        loaded.
+      </p>
+
+      <div class="chooser">
+        <input
+          type="file"
+          id="file"
+          class="file-input"
+          accept="audio/*,video/mp4,video/webm,video/quicktime,.wav,.wave,.aif,.aiff,.flac,.mp3,.m4a,.aac,.ogg,.oga,.opus,.caf,.webm,.mp4,.mov"
+        />
+        <label for="file" class="button primary">Choose a file</label>
+        <button type="button" id="demo" class="button">Try the demo</button>
+        <p class="chooser-hint">
+          Or drop a file anywhere on this page. The demo is 24 seconds of audio generated here, not
+          a recording.
+        </p>
+      </div>
+
+      <div id="status" class="status" hidden>
+        <p id="status-text"></p>
+        <progress id="progress" max="1" aria-labelledby="status-text" hidden></progress>
+        <button type="button" id="cancel" class="button" hidden>Stop</button>
+      </div>
+      <p id="announce" class="visually-hidden" role="status"></p>
+
+      <section id="result" class="result" aria-labelledby="result-heading" hidden></section>
+
+      <section class="about" aria-labelledby="about-heading">
+        <h2 id="about-heading">The small print</h2>
+
+        <details>
+          <summary>How it measures</summary>
+          <p>
+            The meter is the one in the
+            <a href="https://github.com/ACHultman/too-loud" rel="noopener noreferrer"
+              >too-loud MCP server</a
+            >: the same source files, built for the browser. I wrote it from ITU-R BS.1770-5 and
+            test it against the synthetic cases in EBU Tech 3341 and Tech 3342. It passes all 29 of
+            those. The four EBU cases that need real recordings have not been run, so the claim is
+            "passes every synthetic case", not "EBU Mode compliant".
+          </p>
+          <p>
+            True peak uses the interpolator printed in BS.1770-5 Annex 2. It is a short filter and
+            can read a few tenths of a dB under the real peak.
+          </p>
+        </details>
+
+        <details>
+          <summary>How this differs from the MCP server</summary>
+          <p>
+            Only in how the file is decoded. The server reads WAV, AIFF and FLAC itself and passes
+            other formats to ffmpeg. This page uses your browser's decoder, which is the only one a
+            web page can call on a whole file.
+          </p>
+          {{decoding-differences}}
+        </details>
+
+        <details>
+          <summary>What your browser can decode</summary>
+          {{format-support}}
+        </details>
+
+        <details>
+          <summary>How big a file it takes</summary>
+          {{size-limits}}
+        </details>
+
+        <details>
+          <summary>Where the targets come from</summary>
+          <p>
+            Every figure was read off the publisher's own page on {{checked}}. Each result links the
+            page and quotes it. Where a service publishes no figure I say so and compute nothing.
+            The −14 LUFS commonly quoted for YouTube, TIDAL and Amazon is measured by third parties,
+            not stated by them.
+          </p>
+        </details>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        By Adam Hultman. MIT licence. Source, tests and the MCP server:
+        <a href="https://github.com/ACHultman/too-loud" rel="noopener noreferrer"
+          >github.com/ACHultman/too-loud</a
+        >. Version {{version}}, build {{build}}.
+      </p>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,72 @@
+<p>
+  It depends on the browser, and the page cannot add a format the browser lacks. What I measured,
+  with files I generated:
+</p>
+<div class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Format</th>
+        <th scope="col">Chrome 159</th>
+        <th scope="col">Firefox 162</th>
+        <th scope="col">WebKit 27.2</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">WAV, 16 and 24-bit, 32-bit float</th>
+        <td>yes</td>
+        <td>yes</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">MP3</th>
+        <td>yes</td>
+        <td>yes</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">FLAC</th>
+        <td>yes</td>
+        <td>yes</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">AAC in M4A or MP4</th>
+        <td>yes</td>
+        <td>yes</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">Ogg Vorbis</th>
+        <td>yes</td>
+        <td>yes</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">Opus</th>
+        <td>yes</td>
+        <td>yes</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">Apple Lossless in M4A</th>
+        <td>no</td>
+        <td>no</td>
+        <td>yes</td>
+      </tr>
+      <tr>
+        <th scope="row">AIFF</th>
+        <td>no</td>
+        <td>no</td>
+        <td>yes</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  That is macOS. On Linux, in this project's tests, Chromium and Firefox do the same and WebKit
+  reads all eight. "WebKit" is the build of Safari's engine that the Playwright test tool ships, not
+  Safari itself, which I have not run. A file the browser refuses gets an error that says so, not a
+  wrong number.
+</p>

@@ -7,12 +7,12 @@
     "url": "https://github.com/ACHultman/too-loud",
     "source": "github"
   },
-  "version": "0.1.1",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ACHultman/too-loud/releases/download/v0.1.1/too-loud-0.1.1.mcpb",
-      "version": "0.1.1",
+      "identifier": "https://github.com/ACHultman/too-loud/releases/download/v0.2.0/too-loud-0.2.0.mcpb",
+      "version": "0.2.0",
       "transport": {
         "type": "stdio"
       }

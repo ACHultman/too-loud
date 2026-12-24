@@ -166,6 +166,11 @@ export class LoudnessMeter {
     return sum;
   }
 
+  /** Length of one hop in seconds: 100 ms to the nearest sample. */
+  get hopSeconds(): number {
+    return this.hop / this.sampleRate;
+  }
+
   /** Highest momentary loudness so far, LUFS; -Infinity before 400 ms. */
   get maxMomentary(): number {
     return energyToLufs(this.momentaryPeak / this.momentaryLength);

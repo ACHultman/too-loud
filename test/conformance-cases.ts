@@ -302,6 +302,88 @@ export const CASES: (() => CaseResult[] | CaseResult)[] = [
   lraCase('4', '20 s each at -50, -35, -20, -35, -50 dBFS', 15, [-50, -35, -20, -35, -50]),
 ];
 
+/**
+ * The signals of the synthetic cases above, by name, for anything that wants
+ * to measure them some other way. The browser tests feed them to the web
+ * page's worker and compare with this meter, figure for figure.
+ *
+ * Cases 10 and 13 are twenty files each; three of each are here. Cases 11 and
+ * 14 are run as the one continuous signal a live meter would see.
+ */
+export const CASE_SIGNALS: { id: string; make: () => Signal }[] = [
+  { id: '3341-1', make: () => tones([tone(20, -23)]) },
+  { id: '3341-2', make: () => tones([tone(20, -33)]) },
+  { id: '3341-3', make: () => tones([tone(10, -36), tone(60, -23), tone(10, -36)]) },
+  {
+    id: '3341-4',
+    make: () => tones([tone(10, -72), tone(10, -36), tone(60, -23), tone(10, -36), tone(10, -72)]),
+  },
+  { id: '3341-5', make: () => tones([tone(20, -26), tone(20.1, -20), tone(20, -26)]) },
+  {
+    id: '3341-6',
+    make: () => tones([tone(20, 0)], { channelDbOffsets: [-28, -28, -24, -30, -30] }),
+  },
+  { id: '3341-9', make: () => tones(repeat([tone(1.34, -20), tone(1.66, -30)], 5)) },
+  ...[0, 7, 19].map((i) => ({
+    id: `3341-10-${i}`,
+    make: () => tones([tone(i * 0.15, null), tone(3, -23), tone(1, null)]),
+  })),
+  {
+    id: '3341-11',
+    make: () =>
+      tones(
+        Array.from({ length: 20 }, (_, i) => [
+          tone(i * 0.15, null),
+          tone(3, -38 + i),
+          tone(3 - i * 0.15, null),
+        ]).flat(),
+      ),
+  },
+  { id: '3341-12', make: () => tones(repeat([tone(0.18, -20), tone(0.22, -30)], 25)) },
+  ...[0, 7, 19].map((i) => ({
+    id: `3341-13-${i}`,
+    make: () => tones([tone(i * 0.02, null), tone(0.4, -23), tone(1, null)]),
+  })),
+  {
+    id: '3341-14',
+    make: () =>
+      tones(
+        Array.from({ length: 20 }, (_, i) => [
+          tone(i * 0.02, null),
+          tone(0.4, -38 + i),
+          tone(0.4 - i * 0.02, null),
+        ]).flat(),
+      ),
+  },
+  ...(
+    [
+      ['15', 4, 0.5, 0],
+      ['16', 4, 0.5, 45],
+      ['17', 6, 0.5, 60],
+      ['18', 8, 0.5, 67.5],
+      ['19', 4, 1.41, 45],
+    ] as const
+  ).map(([id, rateDivisor, amplitude, phaseDegrees]) => ({
+    id: `3341-${id}`,
+    make: () => interSampleSine({ rateDivisor, amplitude, phaseDegrees }),
+  })),
+  ...([0, 1, 2, 3] as const).map((offset) => ({
+    id: `3341-${20 + offset}`,
+    make: () => interSampleBurst(offset).signal,
+  })),
+  ...(
+    [
+      ['1', [-20, -30]],
+      ['2', [-20, -15]],
+      ['3', [-40, -20]],
+      ['4', [-50, -35, -20, -35, -50]],
+    ] as const
+  ).map(([id, levels]) => ({
+    id: `3342-${id}`,
+    make: () => tones(levels.map((level) => tone(20, level))),
+  })),
+];
+
 function* lufs(energies: Float64Array): Generator<number> {
   for (const e of energies) yield energyToLufs(e);
 }
