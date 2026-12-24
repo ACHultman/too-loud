@@ -1,0 +1,59 @@
+{
+  "name": "too-loud",
+  "version": "0.1.0",
+  "description": "MCP server that answers: how loud is this, and what is it doing to my ears? BS.1770 loudness, true peak, delivery targets, and noise-dose maths.",
+  "license": "MIT",
+  "author": "Adam Hultman",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ACHultman/too-loud.git"
+  },
+  "type": "module",
+  "bin": {
+    "too-loud": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "npm run build && node --test \"test/**/*.test.ts\"",
+    "conformance": "node scripts/conformance.ts",
+    "demo": "npm run build && node scripts/demo.ts"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "loudness",
+    "lufs",
+    "ebu-r128",
+    "bs1770",
+    "true-peak",
+    "hearing",
+    "noise-dose",
+    "audio"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "fast-check": "^5.0.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.77.0"
+  }
+}
