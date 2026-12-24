@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { measureFile } from '../src/analyze.ts';
 import { createServer } from '../src/server.ts';
 import { TARGETS } from '../src/targets.ts';
 import { LIMITS, OPEN, scratchDir } from './helpers.ts';
@@ -372,4 +373,57 @@ test('the dose log survives a corrupt file by saying so', async () => {
   assert.match(text(result), /not valid JSON.*\[log_unreadable\]/);
   writeFileSync(path.join(dataDir, 'dose-log.json'), '{"version":1,"entries":[{"junk":true}]}');
   assert.deepEqual(data<Today>(await call('todays_dose', {})).entries, []);
+});
+
+test('cancelling the request stops the decode', async () => {
+  // Ten minutes of stereo takes over a second to measure; the cancel lands within a few ms.
+  const long = path.join(dir, 'long.wav');
+  writeFileSync(long, encodeWav(tones([{ seconds: 600, dbfs: -20 }]), 48_000, 'pcm16'));
+
+  let begin: () => void = () => undefined;
+  const begun = new Promise<void>((resolve) => (begin = resolve));
+  const outcome: unknown[] = [];
+  let settle: () => void = () => undefined;
+  const settled = new Promise<void>((resolve) => (settle = resolve));
+  const watched = createServer({
+    open: { ...OPEN, maxBytes: 1024 ** 3, env: { TOO_LOUD_FFMPEG: 'off' } },
+    limits: LIMITS,
+    dataDir,
+    measure: async (...args) => {
+      begin();
+      try {
+        return await measureFile(...args);
+      } catch (error) {
+        outcome.push(error);
+        throw error;
+      } finally {
+        settle();
+      }
+    },
+  });
+  const caller = new Client({ name: 'too-loud-cancel', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await watched.connect(serverSide);
+  await caller.connect(clientSide);
+
+  const controller = new AbortController();
+  const pending = caller.callTool(
+    { name: 'measure_loudness', arguments: { path: long } },
+    { signal: controller.signal },
+  );
+  pending.catch(() => undefined);
+  await begun;
+  const cancelledAt = performance.now();
+  controller.abort();
+
+  await assert.rejects(pending);
+  await settled;
+  // Had the decode run on to the end of the file there would be no error here.
+  // What is thrown is whatever reason the SDK aborted with, so match it loosely.
+  assert.equal(outcome.length, 1, 'the measurement should have been stopped, not finished');
+  assert.match(String(outcome[0]), /abort/i);
+  // It stopped because it was told to, not because it ran out of file.
+  assert.ok(performance.now() - cancelledAt < 500);
+  await caller.close();
+  await watched.close();
 });

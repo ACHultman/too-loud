@@ -35,6 +35,8 @@ export interface ServerConfig {
   dataDir: string;
   /** Injected so tests can pin the date. */
   now?: () => Date;
+  /** Injected so tests can watch a measurement being cancelled. */
+  measure?: typeof measureFile;
 }
 
 const NOT_MEDICAL =
@@ -233,6 +235,7 @@ function ceilingNotes(levels: readonly number[]): string[] {
 
 export function createServer(config: ServerConfig): McpServer {
   const now = config.now ?? ((): Date => new Date());
+  const measure = config.measure ?? measureFile;
   const log = new DoseLog(config.dataDir);
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -318,7 +321,7 @@ export function createServer(config: ServerConfig): McpServer {
         }
         // Resolve the calibration first: a bad one should fail before the decode, not after.
         const resolved = calibration ? resolveCalibration(calibration) : null;
-        const measured = await measureFile(path, config.open, config.limits, ctx.mcpReq.signal);
+        const measured = await measure(path, config.open, config.limits, ctx.mcpReq.signal);
         return measurementResult(measured, targets, resolved);
       } catch (error) {
         return failure(error);
