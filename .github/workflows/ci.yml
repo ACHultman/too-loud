@@ -53,10 +53,12 @@ jobs:
       - run: npm ci
       # The reviewer is pinned to a commit so its rules hold still. To move to a
       # newer mcp-pedant release, change the SHA on the next line (and its tag comment).
-      - uses: ACHultman/mcp-pedant@4198c76f6935b5c3ed2d9c7daff56d0f63a1bf3d # v0.1.0
+      - uses: ACHultman/mcp-pedant@3d2b3b9fd0ad978807e8808eb0c0e50173e19038 # v0.2.0
         with:
           target: node dist/index.js
           fail-on: low
+          # The audited server gets PATH, HOME and little else unless a variable is named here.
+          pass-env: TOO_LOUD_DATA_DIR
         env:
           # todays_dose is read-only, so it gets called. Keep its log out of the home directory.
           TOO_LOUD_DATA_DIR: ${{ runner.temp }}/too-loud-data
