@@ -3,7 +3,8 @@
  * `npm test` builds first.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -117,3 +118,24 @@ test('nothing in the entry point calls process.exit() on a path that has just wr
   assert.equal(calls.length, 1);
   assert.match(source, /handle\.close\(\)\.finally\(\(\) => process\.exit\(0\)\)/);
 });
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  // Windows has no signals to deliver: kill() there ends the process outright.
+  test(
+    `${signal} closes the transport and exits 0`,
+    { skip: process.platform === 'win32' },
+    async () => {
+      const child = spawn(process.execPath, [entry], {
+        cwd,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, TOO_LOUD_DATA_DIR: path.join(cwd, 'data') },
+      });
+      let stderr = '';
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+      while (!stderr.includes('listening on stdio')) await once(child.stderr, 'data');
+      child.kill(signal);
+      const [code, by] = (await once(child, 'exit')) as [number | null, string | null];
+      assert.deepEqual({ code, by }, { code: 0, by: null });
+    },
+  );
+}

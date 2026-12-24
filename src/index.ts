@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { analyzeLimitsFromEnv } from './analyze.ts';
 import { ffmpegTools } from './audio/ffmpeg.ts';
 import { openOptionsFromEnv } from './audio/open.ts';
 import { ConfigError } from './config.ts';
 import { dataDirFromEnv } from './doselog.ts';
+import { serve } from './serve.ts';
 import { createServer, SERVER_NAME, SERVER_VERSION, type ServerConfig } from './server.ts';
 
 const HELP = `${SERVER_NAME} ${SERVER_VERSION}
@@ -59,7 +59,8 @@ function main(): void {
   }
 
   const config = settings(process.env);
-  const handle = serveStdio(() => createServer(config));
+  // One factory for both protocol eras; what goes wrong inside the SDK is logged to stderr.
+  const handle = serve(() => createServer(config));
 
   // stdout belongs to the protocol; anything for a human goes to stderr.
   console.error(`${SERVER_NAME} ${SERVER_VERSION} listening on stdio`);
