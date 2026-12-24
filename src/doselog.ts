@@ -3,6 +3,7 @@ import { mkdir, open, readFile, rename, rm, stat, unlink, writeFile } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { UserError } from './audio/types.ts';
+import { absolutePathSetting } from './config.ts';
 
 /**
  * A small local log of listening, so a day's dose can be added up across
@@ -60,11 +61,20 @@ async function patiently<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
-export function dataDirFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+/**
+ * Where the dose log lives: $TOO_LOUD_DATA_DIR if set, otherwise ~/.too-loud.
+ * The variable has to be absolute or start with ~/; see absolutePathSetting.
+ */
+export function dataDirFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+): string {
   const configured = env.TOO_LOUD_DATA_DIR?.trim();
-  return configured !== undefined && configured !== ''
-    ? path.resolve(configured)
-    : path.join(os.homedir(), '.too-loud');
+  if (configured !== undefined && configured !== '') {
+    return absolutePathSetting('TOO_LOUD_DATA_DIR', configured, platform, home);
+  }
+  return (platform === 'win32' ? path.win32 : path.posix).join(home, '.too-loud');
 }
 
 /** Local calendar day of `date`, YYYY-MM-DD. */
