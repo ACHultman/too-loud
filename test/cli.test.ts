@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { scratchDir } from './helpers.ts';
@@ -56,4 +56,64 @@ test('an absolute or ~/ path in the environment starts the server', () => {
   }
   // Starting creates nothing: the directory is made on the first write.
   assert.deepEqual(readdirSync(cwd), []);
+});
+
+test('an argument it does not know exits 2 with a pointer to --help, and does not start the server', () => {
+  for (const args of [['--verison'], ['serve'], ['--port', '8080'], ['-V'], ['']]) {
+    const result = run(args);
+    assert.equal(result.status, 2, `${JSON.stringify(args)} exited ${result.status}`);
+    assert.equal(result.stdout, '');
+    assert.equal(
+      result.stderr,
+      `too-loud: unknown argument ${JSON.stringify(args[0])}. Try --help.\n`,
+    );
+  }
+});
+
+test('--version and --help print to stdout, exit 0 and start nothing', () => {
+  const pkg = JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'),
+  ) as { version: string };
+  for (const flag of ['--version', '-v']) {
+    const result = run([flag]);
+    assert.deepEqual(
+      { status: result.status, stdout: result.stdout, stderr: result.stderr },
+      { status: 0, stdout: `${pkg.version}\n`, stderr: '' },
+    );
+  }
+  for (const flag of ['--help', '-h']) {
+    const result = run([flag]);
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
+    assert.match(result.stdout, new RegExp(`^too-loud ${pkg.version.replaceAll('.', '\\.')}\n`));
+    assert.match(result.stdout, /Usage: too-loud \[--version \| --help\]/);
+    for (const variable of [
+      'TOO_LOUD_ALLOWED_DIRS',
+      'TOO_LOUD_MAX_FILE_MB',
+      'TOO_LOUD_TIMEOUT_S',
+      'TOO_LOUD_FFMPEG',
+      'TOO_LOUD_DATA_DIR',
+    ]) {
+      assert.match(result.stdout, new RegExp(variable));
+    }
+    assert.match(result.stdout, /have to be absolute, or start with ~\//);
+    assert.ok(result.stdout.endsWith('\n'));
+  }
+});
+
+test('--version and --help answer even when a setting is bad, so a broken config can be diagnosed', () => {
+  assert.equal(run(['--version'], { TOO_LOUD_DATA_DIR: 'rel' }).status, 0);
+  assert.equal(run(['--help'], { TOO_LOUD_DATA_DIR: 'rel' }).status, 0);
+});
+
+test('nothing in the entry point calls process.exit() on a path that has just written output', () => {
+  const source = readFileSync(path.join(import.meta.dirname, '..', 'src', 'index.ts'), 'utf8')
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('//'))
+    .join('\n');
+  // v0.1.0 called it straight after console.log, which can cut off output still in a pipe.
+  // The one call left is in the signal handler, after the transport has closed.
+  const calls = [...source.matchAll(/process\.exit\(/g)];
+  assert.equal(calls.length, 1);
+  assert.match(source, /handle\.close\(\)\.finally\(\(\) => process\.exit\(0\)\)/);
 });
