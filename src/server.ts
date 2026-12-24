@@ -94,6 +94,14 @@ export const INTERNAL_ERROR_TEXT =
 
 type Failure = { content: { type: 'text'; text: string }[]; isError: true };
 
+const CANCELLED: Failure = { content: [{ type: 'text', text: 'Cancelled.' }], isError: true };
+
+/** Whether the request this handler context belongs to has been cancelled by the client. */
+function requestCancelled(context: unknown): boolean {
+  const signal = (context as { mcpReq?: { signal?: AbortSignal } } | undefined)?.mcpReq?.signal;
+  return signal?.aborted === true;
+}
+
 /**
  * Two kinds of failure. A UserError is one the user can do something about
  * (no such file, not audio, a log that cannot be written): its sentence was
@@ -107,9 +115,7 @@ function failure(tool: string, error: unknown): Failure {
   if (error instanceof UserError) {
     return { content: [{ type: 'text', text: `${error.message} [${error.code}]` }], isError: true };
   }
-  if (error instanceof Error && error.name === 'AbortError') {
-    return { content: [{ type: 'text', text: 'Cancelled.' }], isError: true };
-  }
+  if (error instanceof Error && error.name === 'AbortError') return CANCELLED;
   console.error(`${SERVER_NAME}: unexpected error in ${tool}:`, error);
   return { content: [{ type: 'text', text: INTERNAL_ERROR_TEXT }], isError: true };
 }
@@ -126,6 +132,10 @@ function guarded<A extends unknown[], R>(
     try {
       return await handler(...args);
     } catch (error) {
+      // A cancelled request is not a fault. The SDK aborts with a reason that
+      // is not always an AbortError (it has been a plain string), so ask the
+      // request's own signal instead of judging by what was thrown.
+      if (requestCancelled(args[1])) return CANCELLED;
       return failure(tool, error);
     }
   };

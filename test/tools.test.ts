@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { measureFile } from '../src/analyze.ts';
 import { serve } from '../src/serve.ts';
@@ -466,6 +466,7 @@ for (const { era, mode, negotiated } of ERAS) {
       await watched.connect(serverSide);
       await caller.connect(clientSide);
 
+      const logged = mock.method(console, 'error', () => undefined);
       const controller = new AbortController();
       const pending = caller.callTool(
         { name: 'measure_loudness', arguments: { path: long } },
@@ -484,6 +485,13 @@ for (const { era, mode, negotiated } of ERAS) {
       assert.match(String(outcome[0]), /abort/i);
       // It stopped because it was told to, not because it ran out of file.
       assert.ok(performance.now() - cancelledAt < 500);
+      // A cancelled request is not a fault in the server, and is not logged as one.
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(
+        logged.mock.calls.map((call) => String(call.arguments[0])),
+        [],
+      );
+      logged.mock.restore();
       await caller.close();
       await watched.close();
     });
