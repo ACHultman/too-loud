@@ -39,3 +39,24 @@ jobs:
       - name: EBU Tech 3341 / 3342 conformance table
         run: npm run conformance >> "$GITHUB_STEP_SUMMARY"
         shell: bash
+
+  audit:
+    name: mcp-pedant audit of the built server
+    runs-on: ubuntu-latest
+    env:
+      # todays_dose is read-only and gets called; keep its log out of the home directory.
+      TOO_LOUD_DATA_DIR: ${{ runner.temp }}/too-loud-data
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # `npm ci` runs the prepare script, which builds dist/.
+      - run: npm ci
+      # The reviewer is pinned to a commit so its rules hold still. To move to a
+      # newer mcp-pedant release, change the SHA on the next line (and its tag comment).
+      - uses: ACHultman/mcp-pedant@4198c76f6935b5c3ed2d9c7daff56d0f63a1bf3d # v0.1.0
+        with:
+          target: node dist/index.js
+          fail-on: low

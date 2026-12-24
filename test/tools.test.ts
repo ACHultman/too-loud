@@ -4,7 +4,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { measureFile } from '../src/analyze.ts';
-import { createServer } from '../src/server.ts';
+import { createServer, SERVER_VERSION } from '../src/server.ts';
 import { TARGETS } from '../src/targets.ts';
 import { LIMITS, OPEN, scratchDir } from './helpers.ts';
 import { encodeWav, interSampleSine, tones } from './signals.ts';
@@ -75,7 +75,8 @@ interface Loudness {
 }
 
 test('the server introduces itself and says what it is not', () => {
-  assert.deepEqual(client.getServerVersion(), { name: 'too-loud', version: '0.1.0' });
+  assert.deepEqual(client.getServerVersion(), { name: 'too-loud', version: SERVER_VERSION });
+  assert.match(SERVER_VERSION, /^\d+\.\d+\.\d+/);
   assert.match(client.getInstructions() ?? '', /not sound pressure/);
   assert.match(client.getInstructions() ?? '', /not a medical device/);
 });
