@@ -1,10 +1,11 @@
-import { noise, type Signal } from '../test/signals.ts';
+import { noise } from '../test/noise.ts';
 
 /**
  * A synthetic "loud master": a four-on-the-floor loop pushed hard into a
- * clipper. Nobody's record, and the same samples every time.
+ * clipper. Nobody's record, and the same samples every time. The web page's
+ * demo button plays the same thing, so this file must not need Node.
  */
-export function loudMaster(seconds: number, sampleRate = 44_100): Signal {
+export function loudMaster(seconds: number, sampleRate = 44_100): Float64Array[] {
   const length = seconds * sampleRate;
   const beat = (60 / 124) * sampleRate;
   const hiss = [noise(length, 11), noise(length, 12)];
