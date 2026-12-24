@@ -151,8 +151,24 @@ export class DoseLog {
       await patiently(() => rename(temp, this.file));
     } catch (error) {
       await rm(temp, { force: true }).catch(() => undefined);
-      throw error;
+      throw this.unwritable(error);
     }
+  }
+
+  /**
+   * A directory that is missing, read-only or full is the user's to fix, so it
+   * is said in a sentence with the directory and the system's error code. The
+   * errno's own message is left out: it adds only the syscall. Anything that is
+   * not a file-system error is passed on as it came.
+   */
+  private unwritable(error: unknown): unknown {
+    const code = codeOf(error);
+    if (error instanceof UserError || typeof code !== 'string') return error;
+    return new UserError(
+      'log_unwritable',
+      `Could not write the dose log in ${path.dirname(this.file)}: ${code}. Check that the ` +
+        'directory can be created and written to, or point TOO_LOUD_DATA_DIR at one that can.',
+    );
   }
 
   private busy(): UserError {
@@ -180,7 +196,9 @@ export class DoseLog {
    * What is left needs a crash, two waiters and a few microseconds together.
    */
   private async locked<T>(task: (stillMine: () => Promise<boolean>) => Promise<T>): Promise<T> {
-    await mkdir(path.dirname(this.file), { recursive: true });
+    await mkdir(path.dirname(this.file), { recursive: true }).catch((error: unknown) => {
+      throw this.unwritable(error);
+    });
     const token = `${process.pid} ${randomUUID()}`;
     const stillMine = (): Promise<boolean> =>
       readFile(this.lockFile, 'utf8').then(
@@ -204,7 +222,7 @@ export class DoseLog {
           codeOf(error) === 'EEXIST' ||
           (process.platform === 'win32' &&
             ['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? ''));
-        if (!contended) throw error;
+        if (!contended) throw this.unwritable(error);
         const age = await stat(this.lockFile).then(
           (info) => Date.now() - info.mtimeMs,
           () => 0,

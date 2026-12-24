@@ -87,15 +87,48 @@ function clock(seconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-function failure(error: unknown): { content: { type: 'text'; text: string }[]; isError: true } {
+/** What the model is told when the server itself is at fault. The exception goes to stderr. */
+export const INTERNAL_ERROR_TEXT =
+  'Something went wrong inside the server. The details are in its log (stderr), not here. ' +
+  'Trying again with the same arguments is unlikely to help. [internal_error]';
+
+type Failure = { content: { type: 'text'; text: string }[]; isError: true };
+
+/**
+ * Two kinds of failure. A UserError is one the user can do something about
+ * (no such file, not audio, a log that cannot be written): its sentence was
+ * written for them and passes through with its code. Anything else is a bug or
+ * the machine misbehaving. Its message is whatever the exception said,
+ * `EACCES: permission denied, open '/Users/...'` or `Cannot read properties of
+ * undefined`: no use to the model and not something to put in a transcript. It
+ * is logged in full to stderr, and the model is told only that the server failed.
+ */
+function failure(tool: string, error: unknown): Failure {
   if (error instanceof UserError) {
     return { content: [{ type: 'text', text: `${error.message} [${error.code}]` }], isError: true };
   }
   if (error instanceof Error && error.name === 'AbortError') {
     return { content: [{ type: 'text', text: 'Cancelled.' }], isError: true };
   }
-  const message = error instanceof Error ? error.message : String(error);
-  return { content: [{ type: 'text', text: `Unexpected failure: ${message}` }], isError: true };
+  console.error(`${SERVER_NAME}: unexpected error in ${tool}:`, error);
+  return { content: [{ type: 'text', text: INTERNAL_ERROR_TEXT }], isError: true };
+}
+
+/**
+ * Wraps a tool handler so nothing it throws reaches the SDK, which would hand
+ * the exception's message to the model as it stands.
+ */
+function guarded<A extends unknown[], R>(
+  tool: string,
+  handler: (...args: A) => R | Promise<R>,
+): (...args: A) => Promise<R | Failure> {
+  return async (...args) => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      return failure(tool, error);
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -337,25 +370,21 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ path, targets, calibration, true_peak }, ctx) => {
-      try {
-        const unknown = (targets ?? []).filter((id) => !TARGETS.some((t) => t.id === id));
-        if (unknown.length > 0) {
-          throw new UserError(
-            'unknown_target',
-            `Unknown target id: ${unknown.join(', ')}. Known: ${TARGETS.map((t) => t.id).join(', ')}.`,
-          );
-        }
-        // Resolve the calibration first: a bad one should fail before the decode, not after.
-        const resolved = calibration ? resolveCalibration(calibration) : null;
-        const measured = await measure(path, config.open, config.limits, ctx.mcpReq.signal, {
-          truePeakMode: true_peak,
-        });
-        return measurementResult(measured, targets, resolved);
-      } catch (error) {
-        return failure(error);
+    guarded('measure_loudness', async ({ path, targets, calibration, true_peak }, ctx) => {
+      const unknown = (targets ?? []).filter((id) => !TARGETS.some((t) => t.id === id));
+      if (unknown.length > 0) {
+        throw new UserError(
+          'unknown_target',
+          `Unknown target id: ${unknown.join(', ')}. Known: ${TARGETS.map((t) => t.id).join(', ')}.`,
+        );
       }
-    },
+      // Resolve the calibration first: a bad one should fail before the decode, not after.
+      const resolved = calibration ? resolveCalibration(calibration) : null;
+      const measured = await measure(path, config.open, config.limits, ctx.mcpReq.signal, {
+        truePeakMode: true_peak,
+      });
+      return measurementResult(measured, targets, resolved);
+    }),
   );
 
   // -- compare_targets ------------------------------------------------------
@@ -387,14 +416,12 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    ({ integrated_lufs, true_peak_dbtp, targets }) => {
+    guarded('compare_targets', ({ integrated_lufs, true_peak_dbtp, targets }) => {
       const list = outcomes(integrated_lufs, true_peak_dbtp ?? null, targets);
       if (list.length === 0) {
-        return failure(
-          new UserError(
-            'unknown_target',
-            `No such target. Known: ${TARGETS.map((t) => t.id).join(', ')}.`,
-          ),
+        throw new UserError(
+          'unknown_target',
+          `No such target. Known: ${TARGETS.map((t) => t.id).join(', ')}.`,
         );
       }
       const text = [
@@ -408,7 +435,7 @@ export function createServer(config: ServerConfig): McpServer {
         content: [{ type: 'text', text }],
         structuredContent: { targets: list.map(toOutcome), sources_checked: CHECKED },
       };
-    },
+    }),
   );
 
   // -- listening_time -------------------------------------------------------
@@ -440,7 +467,7 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    ({ level_dba }) => {
+    guarded('listening_time', ({ level_dba }) => {
       const counts = level_dba >= NIOSH.thresholdLevel;
       const niosh =
         counts && level_dba <= NIOSH.ceilingLevel ? permittedMinutes(NIOSH, level_dba) : null;
@@ -477,7 +504,7 @@ export function createServer(config: ServerConfig): McpServer {
           remark,
         },
       };
-    },
+    }),
   );
 
   // -- noise_dose -----------------------------------------------------------
@@ -534,14 +561,14 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    ({ segments, then_level_dba }) => {
+    guarded('noise_dose', ({ segments, then_level_dba }) => {
       const list: Segment[] = segments.map((s) => ({ levelDba: s.level_dba, minutes: s.minutes }));
       const report = doseReport(list, then_level_dba);
       return {
         content: [{ type: 'text', text: [...report.lines, NOT_MEDICAL].join('\n') }],
         structuredContent: { ...report.data, why_they_differ: EXPLAIN_DIFFERENCE },
       };
-    },
+    }),
   );
 
   // -- dose log -------------------------------------------------------------
@@ -654,26 +681,22 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ level_dba, minutes: duration, label, basis }) => {
-      try {
-        await log.add(
-          {
-            levelDba: level_dba,
-            minutes: duration,
-            basis,
-            ...(label === undefined ? {} : { label }),
-          },
-          now(),
-        );
-        const { data, lines } = await today(undefined);
-        return {
-          content: [{ type: 'text', text: ['Logged.', ...lines].join('\n') }],
-          structuredContent: data,
-        };
-      } catch (error) {
-        return failure(error);
-      }
-    },
+    guarded('log_exposure', async ({ level_dba, minutes: duration, label, basis }) => {
+      await log.add(
+        {
+          levelDba: level_dba,
+          minutes: duration,
+          basis,
+          ...(label === undefined ? {} : { label }),
+        },
+        now(),
+      );
+      const { data, lines } = await today(undefined);
+      return {
+        content: [{ type: 'text', text: ['Logged.', ...lines].join('\n') }],
+        structuredContent: data,
+      };
+    }),
   );
 
   server.registerTool(
@@ -698,17 +721,13 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ then_level_dba }) => {
-      try {
-        const { data, lines } = await today(then_level_dba);
-        return {
-          content: [{ type: 'text', text: [...lines, NOT_MEDICAL].join('\n') }],
-          structuredContent: data,
-        };
-      } catch (error) {
-        return failure(error);
-      }
-    },
+    guarded('todays_dose', async ({ then_level_dba }) => {
+      const { data, lines } = await today(then_level_dba);
+      return {
+        content: [{ type: 'text', text: [...lines, NOT_MEDICAL].join('\n') }],
+        structuredContent: data,
+      };
+    }),
   );
 
   server.registerTool(
@@ -729,22 +748,18 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ scope }) => {
-      try {
-        const removed = await log.clear(scope, now());
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Removed ${removed} ${removed === 1 ? 'entry' : 'entries'}. Your ears keep their own log.`,
-            },
-          ],
-          structuredContent: { removed, scope },
-        };
-      } catch (error) {
-        return failure(error);
-      }
-    },
+    guarded('clear_dose_log', async ({ scope }) => {
+      const removed = await log.clear(scope, now());
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Removed ${removed} ${removed === 1 ? 'entry' : 'entries'}. Your ears keep their own log.`,
+          },
+        ],
+        structuredContent: { removed, scope },
+      };
+    }),
   );
 
   return server;
