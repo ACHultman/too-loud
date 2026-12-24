@@ -136,11 +136,11 @@ try {
       try {
         const { seconds, best } = await time(file);
         console.log(
-          `| ${name} | ${format} | ${megabytes} MB | ${best.toFixed(2)} s | ${Math.round(seconds / best)}x |`,
+          `| ${name} | ${format} | ${megabytes} MiB | ${best.toFixed(2)} s | ${Math.round(seconds / best)}x |`,
         );
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        console.log(`| ${name} | ${format} | ${megabytes} MB | refused: ${reason} | |`);
+        console.log(`| ${name} | ${format} | ${megabytes} MiB | refused: ${reason} | |`);
       }
     }
     if (!keep) rmSync(wav, { force: true });
