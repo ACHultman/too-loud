@@ -1,0 +1,249 @@
+# too-loud
+
+An MCP server that answers two questions about audio: how loud is this file, and what does a given level do to my ears over a given time.
+
+The first is a measurement. It reads a file and reports integrated loudness, loudness range, short-term and momentary maxima and true peak, per ITU-R BS.1770-5 and EBU R 128, then says what the streaming services will do with it, where they have said.
+
+The second is arithmetic. Give it a level in dBA and a duration and it works out the NIOSH dose, the OSHA dose, the WHO-ITU weekly allowance, and how long you have left today.
+
+It keeps the two apart. A file's LUFS is a digital level. It is not sound pressure at an ear, and the server will not pretend it is unless you tell it how your playback chain is calibrated.
+
+It runs locally over stdio. No network, no telemetry.
+
+## A session
+
+This is `npm run demo`: the built server, started as a child process and driven over stdio by the SDK client. The "master" is synthesised by the script (a loop into a clipper), so the session is reproducible and nobody's record is in the repo. Paths are shortened to `/demo`; nothing else is edited.
+
+```text
+> measure_loudness {"path":"/demo/night-drive-master.wav","targets":["spotify","apple_music","youtube","bandcamp"]}
+/demo/night-drive-master.wav
+  wav, pcm_s24le, 44100 Hz, stereo, 3:32
+
+  Integrated loudness   −7.5 LUFS
+  Loudness range        5.6 LU
+  Max short-term (3 s)  −6.2 LUFS
+  Max momentary (0.4 s) −5.8 LUFS
+  True peak             +0.25 dBTP  (4x oversampled)
+  Sample peak           −0.40 dBFS
+
+On delivery:
+  Spotify (Normal)           Turned down 6.5 dB to −14.0 LUFS. True peak is +0.3 dBTP; the stated maximum is −2.0 dBTP.
+  Apple Music (Sound Check)  Turned down 8.5 dB to −16.0 LUFS. True peak is +0.3 dBTP; the stated maximum is −1.0 dBTP.
+  YouTube                    No published figure, so nothing to compute.
+  Bandcamp                   Played as mastered. Bandcamp says it does not normalise.
+
+Sound pressure: not estimated. LUFS and dBFS are digital levels: they say how large the numbers in the file are, not how loud a converter, amplifier, volume knob and pair of headphones make them. No calibration was supplied, so no dB SPL or noise dose is estimated.
+
+Note: True peak is over full scale by 0.25 dB: this will clip a converter or codec with no headroom.
+
+> measure_loudness {"path":"/demo/night-drive-master.wav","targets":["spotify"],"calibration":{"sensitivity_db_spl_per_mw":100,"impedance_ohms":32,"source_vrms_at_full_scale":1,"volume_db":-6}}
+/demo/night-drive-master.wav
+  wav, pcm_s24le, 44100 Hz, stereo, 3:32
+
+  Integrated loudness   −7.5 LUFS
+  Loudness range        5.6 LU
+  Max short-term (3 s)  −6.2 LUFS
+  Max momentary (0.4 s) −5.8 LUFS
+  True peak             +0.25 dBTP  (4x oversampled)
+  Sample peak           −0.40 dBFS
+
+On delivery:
+  Spotify (Normal)  Turned down 6.5 dB to −14.0 LUFS. True peak is +0.3 dBTP; the stated maximum is −2.0 dBTP.
+
+Sound pressure (estimate): about 91 dBA at the louder ear, averaged over the file.
+  Calibration: 100.0 dB SPL/mW at 32 Ω = 114.9 dB SPL/V, 1 V RMS at full scale (+0.0 dBV) − 6.0 dB volume = 108.9 dB SPL at 0 dBFS.
+  One play: 3.1% of the NIOSH daily dose, 0.9% of OSHA’s, 1.9% of the WHO-ITU week.
+  At that level NIOSH allows 1 h 55 min a day.
+  An estimate: the calibration is taken on trust, the headphone is assumed flat, and no diffuse-field correction is applied. This is arithmetic from published exposure limits, not a medical device and not advice about your hearing.
+
+Note: True peak is over full scale by 0.25 dB: this will clip a converter or codec with no headroom.
+
+> listening_time {"level_dba":100}
+At 100 dBA:
+  NIOSH (85 dBA / 8 h, 3 dB)   15 min per day
+  OSHA  (90 dBA / 8 h, 5 dB)   2 h per day
+  WHO-ITU (80 dBA / 40 h)      24 min per week
+OSHA allows 8 times as long as NIOSH at this level.
+This is arithmetic from published exposure limits, not a medical device and not advice about your hearing.
+
+> noise_dose {"segments":[{"level_dba":97,"minutes":60,"label":"rehearsal"},{"level_dba":85,"minutes":90,"label":"train, earbuds"}],"then_level_dba":80}
+2 h 30 min in total, averaging 93.4 dBA.
+  NIOSH dose     219%   8-hour TWA 88.4 dBA
+  OSHA dose       42%   8-hour TWA 83.8 dBA
+  WHO-ITU        137%   of a week’s allowance
+Left today at 80 dBA: NIOSH none, OSHA 18 h 27 min.
+Over the NIOSH limit and legal under OSHA. Both statements are true.
+This is arithmetic from published exposure limits, not a medical device and not advice about your hearing.
+
+> measure_loudness {"path":"/demo/final-FINAL-v7.wav"}
+(isError) No file at /demo/final-FINAL-v7.wav. [file_not_found]
+```
+
+## Tools
+
+| Tool               | What it does                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `measure_loudness` | Measures a local audio file. Optional `targets` and `calibration`.                                |
+| `compare_targets`  | Same target comparison, from numbers you already have.                                            |
+| `listening_time`   | Permitted time at a level under NIOSH, OSHA and WHO-ITU.                                          |
+| `noise_dose`       | Dose and 8-hour TWA for a list of level and duration segments, and time left at a level you name. |
+| `log_exposure`     | Adds an entry to a local dose log for today.                                                      |
+| `todays_dose`      | Today's log and totals, plus the last seven days against the WHO-ITU allowance.                   |
+| `clear_dose_log`   | Deletes today's entries or all of them.                                                           |
+
+Every tool has an input schema and an output schema, returns `structuredContent` alongside readable text, and reports expected failures (no such file, not audio, too large, timed out, bad calibration) as `isError` results with a short code.
+
+## Install
+
+Node 22.18 or later. Nothing is published to npm; install from GitHub, which builds on install.
+
+Claude Code:
+
+```sh
+claude mcp add too-loud -- npx -y github:ACHultman/too-loud
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "too-loud": {
+      "command": "npx",
+      "args": ["-y", "github:ACHultman/too-loud"]
+    }
+  }
+}
+```
+
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud`, or clone, `npm install`, and run `node dist/index.js`.
+
+npm 12 refuses git dependencies unless told otherwise. There, add `--allow-git=all` after `-y`.
+
+### Settings
+
+All optional, all environment variables.
+
+| Variable                | Meaning                                                | Default                      |
+| ----------------------- | ------------------------------------------------------ | ---------------------------- |
+| `TOO_LOUD_ALLOWED_DIRS` | Only read audio under these directories (a path list). | anywhere you can read        |
+| `TOO_LOUD_MAX_FILE_MB`  | Largest file to open.                                  | 2048                         |
+| `TOO_LOUD_TIMEOUT_S`    | Time limit for one measurement.                        | 180                          |
+| `TOO_LOUD_FFMPEG`       | Path to ffmpeg, or `off`.                              | `ffmpeg` on the PATH, if any |
+| `TOO_LOUD_DATA_DIR`     | Where the dose log lives.                              | `~/.too-loud`                |
+
+WAV (including RF64 and float), AIFF and FLAC are decoded natively. Other formats go through ffmpeg if you have it, restricted to local files and a short list of audio formats so a playlist or a URL in disguise is refused. Without ffmpeg, an MP3 gets an honest "unsupported format".
+
+Paths must be absolute (or start with `~/`). Symlinks are resolved before the allowed-directory check, and only regular files are opened.
+
+## LUFS, dB SPL, dBA, dose
+
+**dBFS** is level relative to digital full scale. **LUFS** is the same idea after a filter that roughly tracks how loud things sound (K-weighting), averaged over the programme with quiet passages gated out. Both describe the numbers in the file.
+
+**dB SPL** is sound pressure in air, relative to 20 µPa. **dBA** is dB SPL after A-weighting, which discounts low and very high frequencies. The exposure limits are written in dBA.
+
+Between the two sit a converter, an amplifier, a volume control and a transducer. The same file is background music on a laptop speaker and a problem in efficient headphones turned all the way up. So the server reports sound pressure only when given a calibration: either the SPL a full-scale 1 kHz sine produces at the current volume, or the headphone's rated sensitivity and impedance plus the source's output voltage. It then A-weights the file itself, since K-weighting and A-weighting are different filters and a bass-heavy track reads lower in dBA than its LUFS suggests. The result is labelled an estimate, with its assumptions listed: the calibration is taken on trust, the headphone is assumed flat, and no diffuse-field correction is applied.
+
+**Dose** is the fraction of a permitted exposure used up. The standards disagree about what is permitted:
+
+|                                         | Limit for 8 hours          | Each halving of time costs | At 100 dBA        |
+| --------------------------------------- | -------------------------- | -------------------------- | ----------------- |
+| NIOSH (1998), a recommendation          | 85 dBA                     | 3 dB                       | 15 minutes a day  |
+| OSHA 29 CFR 1910.95, the US legal limit | 90 dBA                     | 5 dB                       | 2 hours a day     |
+| WHO-ITU H.870, for personal audio       | 80 dBA for 40 hours a week | 3 dB                       | 24 minutes a week |
+
+Three decibels is a doubling of sound energy, so NIOSH and WHO-ITU are equal-energy rules: twice the energy, half the time. OSHA's 5 dB is older and more permissive, and it starts 5 dB higher. That is how one evening can be 219% of one limit and 42% of another.
+
+This is arithmetic from published limits. It is not a medical device and it knows nothing about your hearing.
+
+## How I checked the measurement
+
+I wrote BS.1770 from the Recommendation instead of shelling out to ffmpeg. The measurement is the point of the project, so it should be something I can test against the standard directly, and a from-scratch meter runs anywhere Node does with no binary to find. The filter coefficients and the true-peak interpolator are the tables in BS.1770-5, copied from the document. For sample rates other than 48 kHz the two filters are re-derived from those tables by mapping them back to the analogue prototype and forward again at the new rate, with no extra constants.
+
+The test is the EBU's own: Tech 3341 (meter conformance) and Tech 3342 (loudness range), 2023 editions, with the tolerances those documents print. The synthetic cases are fully specified in the text, so the test suite generates them in code. `npm run conformance` prints the full table; CI runs it on Linux, macOS and Windows.
+
+| Cases              | Signal                                       | Expected                     | Measured                   | Tolerance      |
+| ------------------ | -------------------------------------------- | ---------------------------- | -------------------------- | -------------- |
+| 3341 #1, #2        | 1 kHz stereo at -23 and -33 dBFS             | M, S, I = -23.0, -33.0 LUFS  | -22.99, -32.99             | ±0.1 LU        |
+| 3341 #3, #4, #5    | level steps, to exercise both gates          | I = -23.0 LUFS               | -23.01, -23.01, -22.98     | ±0.1 LU        |
+| 3341 #6            | 5.0 surround                                 | I = -23.0 LUFS               | -23.02                     | ±0.1 LU        |
+| 3341 #9, #10, #11  | short-term meter dynamics                    | S = -23.0 LUFS; error 0.0 LU | -22.99; +0.01              | ±0.1 LU        |
+| 3341 #12, #13, #14 | momentary meter dynamics                     | M = -23.0 LUFS; error 0.0 LU | -22.96, -22.99; +0.01      | ±0.1 LU        |
+| 3341 #15, #16, #18 | inter-sample sines at fs/4 and fs/8          | -6.0 dBTP                    | -6.02, -5.98, -6.03        | +0.2 / -0.4 dB |
+| 3341 #17           | inter-sample sine at fs/6                    | -6.0 dBTP                    | -6.32                      | +0.2 / -0.4 dB |
+| 3341 #19           | fs/4 sine over full scale                    | +3.0 dBTP                    | +3.03                      | +0.2 / -0.4 dB |
+| 3341 #20 to #23    | one inter-sample peak, four sampling offsets | 0.0 dBTP                     | -0.13, -0.09, -0.21, -0.09 | +0.2 / -0.4 dB |
+| 3342 #1 to #4      | level steps                                  | LRA = 10, 5, 20, 15 LU       | 10.00, 5.00, 20.00, 15.00  | ±1 LU          |
+
+29 checks, 29 pass.
+
+**Not run:** Tech 3341 #7 and #8 and Tech 3342 #5 and #6. Those are real programme recordings distributed by the EBU, which I can't regenerate in code and won't commit. Until someone runs them, the claim is "passes every synthetic case", not "EBU Mode compliant".
+
+Case 17 reads 0.3 dB low. That is the interpolation filter in BS.1770 Annex 2 being what it is (its stopband is about 40 dB down) and it is inside the tolerance, which is lopsided for this reason. A meter with a longer filter will read true peaks a few tenths higher than this one. ffmpeg's does, by 0.15 to 0.3 dB on my test material.
+
+Other checks in the suite:
+
+- Against ffmpeg's `ebur128` filter where ffmpeg is installed: integrated loudness within 0.1 LU on an MP3 decoded by both. On synthesised programme at 22.05, 44.1, 48 and 96 kHz, a manual comparison agreed to ffmpeg's printed precision for integrated loudness and range.
+- The native FLAC decoder against the MD5 of the original audio that every FLAC file carries, over fixtures covering fixed and LPC prediction, stereo decorrelation, wasted bits, 16 and 24 bit, 5.1, and block sizes at the edges of the header's table. The fixtures are synthesised tones and noise.
+- Exposure maths against the tables the standards print: NIOSH Table 1-1, OSHA Table G-16a and the Appendix A dose-to-TWA table, and the H.870 weekly allowance. Two rows are exempted as misprints in the NIOSH document and the tests say which: Table 1-1 gives 18 min 59 s at 99 dBA where its own formula gives 18 min 54 s, and Table 1-2 gives a TWA of 102.0 for a 50,000% dose where the formula gives 112.0.
+- Properties, on generated inputs: X dB of gain moves every loudness figure by X LU and leaves range alone; block size and channel order don't change the result; +3 dB halves NIOSH time and +5 dB halves OSHA time; dose is additive.
+- Every tool through an in-memory MCP client, and the built server over real stdio.
+
+## Delivery targets
+
+Checked against each publisher's own page on 2026-12-24. The tool returns the wording and the link with every comparison.
+
+| Target                               | What the publisher says                                                                                                                                                                                        | Source                                                                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Spotify                              | Normalises to -14 LUFS (ITU 1770). Loud setting -11 with a limiter, Quiet -19. Quiet tracks are raised only as far as -1 dBTP allows. Keep masters under -1 dBTP, or -2 if louder than -14.                    | [Spotify for Artists](https://support.spotify.com/us/artists/article/loudness-normalization/)                                          |
+| Apple Podcasts                       | -16 LKFS ±1, true peak at or under -1 dBFS.                                                                                                                                                                    | [Audio requirements](https://podcasters.apple.com/support/893-audio-requirements)                                                      |
+| Apple Music                          | No Sound Check figure in Apple Music's own documentation. The -16 used here comes from the podcasts page, which says Sound Check plays content "at -16 dB". How far quiet tracks are raised is not documented. | same, and [Apple Digital Masters](https://www.apple.com/apple-music/apple-digital-masters/docs/apple-digital-masters.pdf)              |
+| SoundCloud                           | Normalises on playback; recommends -14 LUFS and -1 dBTP. Does not say whether quiet tracks are raised.                                                                                                         | [SoundCloud Help](https://help.soundcloud.com/hc/en-us/articles/360053660014-Will-SoundCloud-play-my-track-at-the-level-it-s-mastered) |
+| EBU R 128                            | -23.0 LUFS, ±1.0 LU where that is not achievable in practice (live), -1 dBTP.                                                                                                                                  | [R 128-2023](https://tech.ebu.ch/publications/r128)                                                                                    |
+| ATSC A/85                            | -24 LKFS for content exchanged without metadata, about ±2 dB, true peak under -2 dBTP.                                                                                                                         | [A/85](https://www.atsc.org/atsc-documents/a85-techniques-for-establishing-and-maintaining-audio-loudness/)                            |
+| AES TD1008                           | -16 LUFS for track-normalised music (+0.2 LU, and not below -20), -1 dBTP at the codec input.                                                                                                                  | [AESTD1008.1.21-9](https://www.aes.org/technical/documentDownloads.cfm?docID=731)                                                      |
+| YouTube, Tidal, Amazon Music, Deezer | **No published figure.** Their help pages say normalisation exists and give no number. The -14 everyone quotes for YouTube is measured by third parties, not stated by YouTube.                                | linked in each result                                                                                                                  |
+| Bandcamp                             | Says it does not normalise.                                                                                                                                                                                    | [Bandcamp Help](https://get.bandcamp.help/en/articles/15263082-is-there-a-required-lufs-setting-for-my-audio-files)                    |
+
+Where there is no published figure the tool says so and computes nothing. These pages change; the date is in the output so you can tell how stale it is.
+
+## Limits
+
+- Sample rates from 16 kHz to 768 kHz. Below 16 kHz the re-derived K-weighting drifts (0.2 dB at 8 kHz), so the server refuses instead of being slightly wrong.
+- Channel layout is assumed from the channel count: mono, stereo, and 5.0, 5.1 and 7.1 in WAV order, with the surround weighting and LFE exclusion from BS.1770. Anything else is treated as unweighted channels and the result says so. Channel masks in the file are not read, and layouts with height channels are not recognised.
+- True peak uses the BS.1770 Annex 2 filter: 4x below 88.2 kHz, 2x below 176.4 kHz, none above. See case 17.
+- Loudness range on anything under a minute is reported with a note; EBU R 128 advises against relying on it there.
+- Native FLAC is up to 24 bits and 1 GiB. Longer or deeper files go to ffmpeg.
+- The dBA estimate assumes a flat headphone and applies no diffuse-field correction, which H.870 asks for. H.870 itself says the uncertainty of device-based dose estimates can be large. Treat the figure as "roughly this", and treat a measured calibration as much better than a datasheet sensitivity.
+- The A-weighting curve is built from the constants in IEC 61672-1 as they are widely reproduced. I have not read the standard itself, which is paywalled. The digital filter is within 0.5 dB of that curve up to 20 kHz.
+- The exposure limits were written for workplace noise over a working life. Applying them to music is common practice and still an extrapolation.
+- The dose log is a JSON file you fill in by hand or by asking. Nothing is measured from a microphone and nothing listens.
+
+Not goals: a limiter, a normaliser, batch processing, a GUI, anything real-time.
+
+## Sources
+
+- ITU-R BS.1770-5 (11/2023), _Algorithms to measure audio programme loudness and true-peak audio level_. <https://www.itu.int/rec/R-REC-BS.1770>
+- EBU Tech 3341 (2023), _Loudness metering: "EBU Mode" metering_. <https://tech.ebu.ch/publications/tech3341>
+- EBU Tech 3342 (2023), _Loudness range_. <https://tech.ebu.ch/publications/tech3342>
+- EBU R 128-2023, _Loudness normalisation and permitted maximum level of audio signals_. <https://tech.ebu.ch/publications/r128>
+- NIOSH (1998), _Criteria for a Recommended Standard: Occupational Noise Exposure_, publication 98-126. <https://www.cdc.gov/niosh/docs/98-126/>
+- OSHA, 29 CFR 1910.95 and Appendix A. <https://www.ecfr.gov/current/title-29/section-1910.95>
+- ITU-T H.870 (03/2022), _Guidelines for safe listening devices/systems_. <https://www.itu.int/rec/T-REC-H.870>
+- RFC 9639, _Free Lossless Audio Codec (FLAC)_. <https://www.rfc-editor.org/rfc/rfc9639>
+
+## Development
+
+```sh
+npm install
+npm test             # builds, then runs everything
+npm run conformance  # the EBU table
+npm run demo         # the session above
+npm run lint && npm run typecheck
+```
+
+TypeScript, strict, no build step for tests (Node runs the sources directly). Two runtime dependencies: the MCP SDK and zod.
+
+## Licence
+
+MIT. Copyright Adam Hultman.
