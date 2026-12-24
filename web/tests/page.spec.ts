@@ -39,6 +39,9 @@ test('the demo measures to what Node measures for the same samples', async ({ pa
   }
   await expect(page.locator('.headline')).toHaveText('Spotify will turn this down 4.8 dB.');
   await expect(page.locator('.headline')).toBeFocused();
+  await expect(page.locator('#announce')).toHaveText(
+    'Measured. Spotify will turn this down 4.8 dB.',
+  );
   await expect(page.locator('.platform')).toHaveCount(14);
   await expect(page.locator('.platform[data-target="spotify"] .verdict')).toContainText(
     'Turned down 4.8 dB to \u221214.0 LUFS.',

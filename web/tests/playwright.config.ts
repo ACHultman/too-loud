@@ -28,11 +28,12 @@ export default defineConfig({
   webServer: remote
     ? undefined
     : {
-        command: 'node scripts/serve-web.mjs',
+        // Playwright starts this before its global setup, so the build has to happen here.
+        command: 'node scripts/build-web.mjs && node scripts/serve-web.mjs',
         cwd: root,
         env: { PORT: String(port) },
         url: SITE,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
       },
   projects: [
     { name: 'chromium-desktop', use: { ...devices['Desktop Chrome'] } },
