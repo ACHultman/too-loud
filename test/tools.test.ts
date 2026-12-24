@@ -7,7 +7,7 @@ import { measureFile } from '../src/analyze.ts';
 import { createServer } from '../src/server.ts';
 import { TARGETS } from '../src/targets.ts';
 import { LIMITS, OPEN, scratchDir } from './helpers.ts';
-import { encodeWav, tones } from './signals.ts';
+import { encodeWav, interSampleSine, tones } from './signals.ts';
 
 const dir = scratchDir();
 const dataDir = path.join(dir, 'data');
@@ -55,7 +55,7 @@ const data = <T>(result: Result): T => {
 
 interface Loudness {
   file: { container: string; duration_seconds: number; channels: number };
-  loudness: Record<string, number | null>;
+  loudness: Record<string, number | null> & { true_peak_method: string };
   a_weighted_level_dbfs: (number | null)[];
   targets: { id: string; gain_db: number | null; verdict: string }[];
   sound_pressure: {
@@ -373,6 +373,36 @@ test('the dose log survives a corrupt file by saying so', async () => {
   assert.match(text(result), /not valid JSON.*\[log_unreadable\]/);
   writeFileSync(path.join(dataDir, 'dose-log.json'), '{"version":1,"entries":[{"junk":true}]}');
   assert.deepEqual(data<Today>(await call('todays_dose', {})).entries, []);
+});
+
+test('measure_loudness: true peak is BS.1770 Annex 2 unless "precise" is asked for', async () => {
+  // EBU Tech 3341 case 17: the true peak is -6.02 dBTP and Annex 2 reads 0.3 dB under it.
+  const file = path.join(dir, 'case17.wav');
+  writeFileSync(
+    file,
+    encodeWav(
+      interSampleSine({ rateDivisor: 6, amplitude: 0.5, phaseDegrees: 60 }),
+      48_000,
+      'float32',
+    ),
+  );
+  const standard = await call('measure_loudness', { path: file });
+  const precise = await call('measure_loudness', { path: file, true_peak: 'precise' });
+  const a = data<Loudness>(standard).loudness;
+  const b = data<Loudness>(precise).loudness;
+  assert.equal(a.true_peak_method, 'bs1770');
+  assert.equal(a.true_peak_oversampling, 4);
+  assert.equal(a.true_peak_dbtp, -6.32);
+  assert.equal(b.true_peak_method, 'precise');
+  assert.equal(b.true_peak_oversampling, 8);
+  assert.equal(b.true_peak_dbtp, -6.02);
+  assert.match(text(standard), /\(4x oversampled\)/);
+  assert.match(text(precise), /8x oversampled; "precise" filter, not the one in BS\.1770 Annex 2/);
+
+  const bad = await client
+    .callTool({ name: 'measure_loudness', arguments: { path: file, true_peak: 'best' } })
+    .then((r) => r as Result);
+  assert.equal(bad.isError, true);
 });
 
 test('cancelling the request stops the decode', async () => {

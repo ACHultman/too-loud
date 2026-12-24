@@ -258,6 +258,15 @@ export function createServer(config: ServerConfig): McpServer {
         path: z.string().min(1).max(4096).describe('Absolute path to a local audio file.'),
         targets: targetIds,
         calibration: calibrationInput.optional(),
+        true_peak: z
+          .enum(['bs1770', 'precise'])
+          .default('bs1770')
+          .describe(
+            'Which interpolator estimates true peak. "bs1770" is the filter printed in ' +
+              'BS.1770-5 Annex 2 and the one to quote against a spec. "precise" is a longer ' +
+              'filter at twice the oversampling: closer to the real peak, slower, and not ' +
+              'the standard\u2019s. Use it when a file sits within a few tenths of a dB of a limit.',
+          ),
       }),
       outputSchema: z.object({
         file: z.object({
@@ -278,6 +287,12 @@ export function createServer(config: ServerConfig): McpServer {
           max_short_term_lufs: z.number().nullable(),
           max_momentary_lufs: z.number().nullable(),
           true_peak_dbtp: z.number().nullable(),
+          true_peak_method: z
+            .enum(['bs1770', 'precise'])
+            .describe(
+              'The interpolator behind true_peak_dbtp: BS.1770-5 Annex 2, or the alternative.',
+            ),
+          true_peak_oversampling: z.number().describe('Oversampling factor the estimate used.'),
           sample_peak_dbfs: z.number().nullable(),
           peak_to_loudness_ratio_lu: z.number().nullable(),
         }),
@@ -310,7 +325,7 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ path, targets, calibration }, ctx) => {
+    async ({ path, targets, calibration, true_peak }, ctx) => {
       try {
         const unknown = (targets ?? []).filter((id) => !TARGETS.some((t) => t.id === id));
         if (unknown.length > 0) {
@@ -321,7 +336,9 @@ export function createServer(config: ServerConfig): McpServer {
         }
         // Resolve the calibration first: a bad one should fail before the decode, not after.
         const resolved = calibration ? resolveCalibration(calibration) : null;
-        const measured = await measure(path, config.open, config.limits, ctx.mcpReq.signal);
+        const measured = await measure(path, config.open, config.limits, ctx.mcpReq.signal, {
+          truePeakMode: true_peak,
+        });
         return measurementResult(measured, targets, resolved);
       } catch (error) {
         return failure(error);
@@ -902,9 +919,10 @@ function measurementResult(
   }
 
   const peakOversampling =
-    m.truePeakOversampling === 1
+    (m.truePeakOversampling === 1
       ? 'sample peak; no oversampling at this rate'
-      : `${m.truePeakOversampling}x oversampled`;
+      : `${m.truePeakOversampling}x oversampled`) +
+    (m.truePeakMode === 'precise' ? '; "precise" filter, not the one in BS.1770 Annex 2' : '');
   const text = [
     measured.path,
     `  ${format.container}, ${format.encoding}, ${format.sampleRate} Hz, ${m.channelLayout}, ${clock(m.durationSeconds)}`,
@@ -943,6 +961,8 @@ function measurementResult(
         max_short_term_lufs: roundOrNull(m.maxShortTerm),
         max_momentary_lufs: roundOrNull(m.maxMomentary),
         true_peak_dbtp: roundOrNull(m.truePeak),
+        true_peak_method: m.truePeakMode,
+        true_peak_oversampling: m.truePeakOversampling,
         sample_peak_dbfs: roundOrNull(m.samplePeak),
         peak_to_loudness_ratio_lu: roundOrNull(plr),
       },

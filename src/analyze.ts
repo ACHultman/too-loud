@@ -5,7 +5,7 @@ import { aWeighting } from './dsp/aweighting.ts';
 import { BiquadChain } from './dsp/biquad.ts';
 import { channelLayout, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE } from './dsp/kweighting.ts';
 import { LoudnessMeter, type LoudnessResult } from './dsp/loudness.ts';
-import { toDecibels, TruePeakMeter } from './dsp/truepeak.ts';
+import { toDecibels, TruePeakMeter, type TruePeakMode } from './dsp/truepeak.ts';
 
 /** A full-scale sine has a mean square of one half: the AES17 0 dBFS reference. */
 const FULL_SCALE_SINE_MEAN_SQUARE = 0.5;
@@ -18,6 +18,8 @@ export interface Measurement extends LoudnessResult {
   /** Maximum sample peak over all channels, dBFS. */
   samplePeak: number | null;
   truePeakOversampling: number;
+  /** Which interpolator produced the true peak: Annex 2, or the opt-in alternative. */
+  truePeakMode: TruePeakMode;
   /**
    * A-weighted RMS level of each channel over the whole file, ungated, in dB
    * relative to a full-scale sine. Null for a silent channel.
@@ -38,7 +40,7 @@ export class Analyzer {
   private scratch = new Float64Array(0);
   private frames = 0;
 
-  constructor(sampleRate: number, channels: number) {
+  constructor(sampleRate: number, channels: number, truePeakMode: TruePeakMode = 'bs1770') {
     if (!(sampleRate >= MIN_SAMPLE_RATE && sampleRate <= MAX_SAMPLE_RATE)) {
       throw new UserError(
         'unsupported_format',
@@ -49,7 +51,10 @@ export class Analyzer {
     this.sampleRate = sampleRate;
     this.layout = channelLayout(channels);
     this.loudness = new LoudnessMeter(sampleRate, this.layout.weights);
-    this.peaks = Array.from({ length: channels }, () => new TruePeakMeter(sampleRate));
+    this.peaks = Array.from(
+      { length: channels },
+      () => new TruePeakMeter(sampleRate, truePeakMode),
+    );
     const sections = aWeighting(sampleRate);
     this.aFilters = Array.from({ length: channels }, () => new BiquadChain(sections));
     this.aEnergy = new Float64Array(channels);
@@ -71,7 +76,7 @@ export class Analyzer {
 
   finish(): Measurement {
     // Let the interpolator ring out so a peak in the final samples is seen.
-    const tail = new Float64Array(16);
+    const tail = new Float64Array(this.peaks[0]?.tail ?? 0);
     for (const peak of this.peaks) peak.process(tail, tail.length);
 
     const truePeak = Math.max(0, ...this.peaks.map((p) => p.truePeak));
@@ -83,6 +88,7 @@ export class Analyzer {
       truePeak: truePeak > 0 ? toDecibels(truePeak) : null,
       samplePeak: samplePeak > 0 ? toDecibels(samplePeak) : null,
       truePeakOversampling: this.peaks[0]?.factor ?? 1,
+      truePeakMode: this.peaks[0]?.mode ?? 'bs1770',
       aWeightedLevels: Array.from(this.aEnergy, (energy) =>
         energy > 0 && this.frames > 0
           ? 10 * Math.log10(energy / this.frames / FULL_SCALE_SINE_MEAN_SQUARE)
@@ -99,6 +105,11 @@ export interface AnalyzeLimits {
   timeoutMs: number;
   /** Longest programme that will be measured, in hours. */
   maxHours: number;
+}
+
+export interface MeasureOptions {
+  /** Defaults to the BS.1770 Annex 2 interpolator. */
+  truePeakMode?: TruePeakMode;
 }
 
 export function analyzeLimitsFromEnv(env: NodeJS.ProcessEnv = process.env): AnalyzeLimits {
@@ -121,9 +132,10 @@ async function drain(
   source: AudioSource,
   limits: AnalyzeLimits,
   signal: AbortSignal,
+  options: MeasureOptions,
 ): Promise<Measurement> {
   const { sampleRate, channels } = source.format;
-  const analyzer = new Analyzer(sampleRate, channels);
+  const analyzer = new Analyzer(sampleRate, channels, options.truePeakMode);
   const maxFrames = limits.maxHours * 3600 * sampleRate;
   let frames = 0;
   let lastYield = performance.now();
@@ -154,6 +166,7 @@ export async function measureFile(
   options: OpenOptions,
   limits: AnalyzeLimits,
   cancel?: AbortSignal,
+  measure: MeasureOptions = {},
 ): Promise<FileMeasurement> {
   const timeout = AbortSignal.timeout(limits.timeoutMs);
   const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
@@ -161,7 +174,7 @@ export async function measureFile(
   try {
     const { source, path, bytes } = await openAudio(input, options, signal);
     try {
-      const measurement = await drain(source, limits, signal);
+      const measurement = await drain(source, limits, signal, measure);
       return { path, bytes, format: source.format, measurement, notes: source.notes };
     } finally {
       await source.close();

@@ -4,9 +4,14 @@ import { Analyzer } from '../src/analyze.ts';
 import { A_WEIGHTING_POLES, aWeightingDb, aWeightingFilterDb } from '../src/dsp/aweighting.ts';
 import { magnitudeDb, poleFrequency, retune } from '../src/dsp/biquad.ts';
 import { channelLayout, K_STAGE_1, K_STAGE_2, kWeighting } from '../src/dsp/kweighting.ts';
-import { oversamplingFactor } from '../src/dsp/truepeak.ts';
+import {
+  kaiserPhases,
+  oversamplingFactor,
+  toDecibels,
+  TruePeakMeter,
+} from '../src/dsp/truepeak.ts';
 import { analyze } from './conformance-cases.ts';
-import { tones } from './signals.ts';
+import { interSampleBurst, interSampleSine, noise, tones } from './signals.ts';
 
 const RATES = [16_000, 22_050, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
@@ -107,6 +112,77 @@ test('true-peak oversampling follows the sample rate', () => {
   assert.equal(oversamplingFactor(48_000), 4);
   assert.equal(oversamplingFactor(96_000), 2);
   assert.equal(oversamplingFactor(192_000), 1);
+});
+
+test('the "precise" true-peak mode oversamples twice as far', () => {
+  assert.equal(oversamplingFactor(44_100, 'precise'), 8);
+  assert.equal(oversamplingFactor(48_000, 'precise'), 8);
+  assert.equal(oversamplingFactor(96_000, 'precise'), 4);
+  assert.equal(oversamplingFactor(192_000, 'precise'), 2);
+  assert.equal(oversamplingFactor(384_000, 'precise'), 1);
+});
+
+test('the "precise" interpolator has unity gain at DC in every phase', () => {
+  for (const factor of [2, 4, 8]) {
+    const phases = kaiserPhases(factor, 48, 10);
+    assert.equal(phases.length, factor - 1);
+    for (const phase of phases) {
+      const sum = phase.reduce((a, b) => a + b, 0);
+      assert.ok(Math.abs(sum - 1) < 1e-12, String(sum));
+    }
+  }
+});
+
+test('"precise" reads the EBU inter-sample sines within 0.02 dB of their amplitude', () => {
+  const cases = [
+    { rateDivisor: 4, amplitude: 0.5, phaseDegrees: 0 },
+    { rateDivisor: 4, amplitude: 0.5, phaseDegrees: 45 },
+    { rateDivisor: 6, amplitude: 0.5, phaseDegrees: 60 },
+    { rateDivisor: 8, amplitude: 0.5, phaseDegrees: 67.5 },
+    { rateDivisor: 4, amplitude: 1.41, phaseDegrees: 45 },
+  ];
+  for (const options of cases) {
+    const signal = interSampleSine(options);
+    const expected = toDecibels(options.amplitude);
+    const precise = new Analyzer(48_000, 2, 'precise');
+    precise.process(signal, signal[0]!.length);
+    const result = precise.finish();
+    assert.equal(result.truePeakMode, 'precise');
+    assert.equal(result.truePeakOversampling, 8);
+    assert.ok(
+      Math.abs(result.truePeak! - expected) < 0.02,
+      `fs/${options.rateDivisor}: ${result.truePeak} against ${expected}`,
+    );
+  }
+  // Annex 2, for contrast, is 0.3 dB low on the fs/6 case. That is the default all the same.
+  const annex = analyze(interSampleSine(cases[2]!)).finish();
+  assert.equal(annex.truePeakMode, 'bs1770');
+  assert.ok(Math.abs(annex.truePeak! - -6.32) < 0.01, String(annex.truePeak));
+});
+
+test('"precise" lands on the 4 fs peak of the EBU burst at every sampling offset', () => {
+  for (const offset of [0, 1, 2, 3] as const) {
+    const { signal, oversampledPeak } = interSampleBurst(offset);
+    const meter = new TruePeakMeter(48_000, 'precise');
+    meter.process(signal[0]!, signal[0]!.length);
+    const error = toDecibels(meter.truePeak) - toDecibels(oversampledPeak);
+    assert.ok(Math.abs(error) < 0.02, `offset ${offset}: ${error}`);
+  }
+});
+
+test('neither true-peak mode depends on how the signal is cut into blocks', () => {
+  const x = noise(20_000, 17).map((v, i) => v * (i % 5000 < 300 ? 0.9 : 0.1));
+  for (const mode of ['bs1770', 'precise'] as const) {
+    const whole = new TruePeakMeter(48_000, mode);
+    whole.process(x, x.length);
+    const pieces = new TruePeakMeter(48_000, mode);
+    for (let start = 0; start < x.length; start += 777) {
+      const part = x.subarray(start, start + 777);
+      pieces.process(part, part.length);
+    }
+    assert.equal(pieces.truePeak, whole.truePeak, mode);
+    assert.ok(whole.truePeak >= whole.samplePeak);
+  }
 });
 
 test('a peak in the very last samples is still seen', () => {
