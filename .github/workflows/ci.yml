@@ -36,6 +36,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # The picture at the top of the README is drawn from the demo session. The
+      # demo is synthesised, so its output is fixed and a stale picture is a diff.
+      - name: README picture matches the demo
+        if: runner.os == 'Linux' && matrix.node == 24
+        run: npm run hero -- --check
       - name: EBU Tech 3341 / 3342 conformance table
         run: npm run conformance >> "$GITHUB_STEP_SUMMARY"
         shell: bash

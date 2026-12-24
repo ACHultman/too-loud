@@ -4,6 +4,13 @@
 
 An MCP server that answers two questions about audio: how loud is this file, and what does a given level do to my ears over a given time.
 
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset=".github/readme/hero-dark-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/hero-dark.svg">
+  <source media="(max-width: 640px)" srcset=".github/readme/hero-light-narrow.svg">
+  <img src=".github/readme/hero-light.svg" width="836" alt="A session with the too-loud MCP server. First, measure_loudness on a WAV master: integrated loudness minus 7.5 LUFS, loudness range 5.6 LU, true peak plus 0.25 dBTP, then what each service does on delivery: Spotify turns it down 6.5 dB, Apple Music 8.5 dB, YouTube publishes no figure, Bandcamp plays it as mastered. Second, noise_dose for an hour of rehearsal at 97 dBA and ninety minutes on a train at 85: 219 percent of the NIOSH daily dose, 42 percent of OSHA's, 137 percent of the WHO-ITU week, and the line: over the NIOSH limit and legal under OSHA, both statements are true.">
+</picture>
+
 The first is a measurement. It reads a file and reports integrated loudness, loudness range, short-term and momentary maxima and true peak, per ITU-R BS.1770-5 and EBU R 128, then says what the streaming services will do with it, where they have said.
 
 The second is arithmetic. Give it a level in dBA and a duration and it works out the NIOSH dose, the OSHA dose, the WHO-ITU weekly allowance, and how long you have left today.

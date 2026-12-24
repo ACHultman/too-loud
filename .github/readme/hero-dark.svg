@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="836" height="686" viewBox="0 0 836 686" role="img" aria-label="A session with the too-loud MCP server. First it measures an audio file: integrated loudness, loudness range, short-term and momentary maxima, true peak and sample peak, then what Spotify, Apple Music, YouTube and Bandcamp will do with it on delivery. Then it works out a noise dose for an hour of rehearsal and ninety minutes on a train: the NIOSH, OSHA and WHO-ITU figures, and how long is left today.">
+<title>A session with the too-loud MCP server. First it measures an audio file: integrated loudness, loudness range, short-term and momentary maxima, true peak and sample peak, then what Spotify, Apple Music, YouTube and Bandcamp will do with it on delivery. Then it works out a noise dose for an hour of rehearsal and ninety minutes on a train: the NIOSH, OSHA and WHO-ITU figures, and how long is left today.</title>
+<rect x="0.5" y="0.5" width="835" height="685" rx="8" fill="#0d1117" stroke="#3d444d"/>
+<path d="M1 34V8.5a7.5 7.5 0 0 1 7.5-7.5h819a7.5 7.5 0 0 1 7.5 7.5V34z" fill="#151b23"/>
+<path d="M1 34.5h834" stroke="#3d444d"/>
+<circle cx="32" cy="17.5" r="5" fill="#3d444d"/><circle cx="50" cy="17.5" r="5" fill="#3d444d"/><circle cx="68" cy="17.5" r="5" fill="#3d444d"/>
+<g font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace' font-size="13" fill="#f0f6fc">
+<text x="418" y="22" text-anchor="middle" font-size="12" fill="#9198a1">too-loud</text>
+<text x="28" y="64" fill="#9198a1">&gt;</text><text x="43.6" y="64" textLength="124.8" font-weight="bold">measure_loudness</text><text x="176.2" y="64" textLength="577.2" fill="#9198a1">{"path":"/demo/night-drive-master.wav","targets":["spotify","apple_music",</text>
+<text x="43.6" y="84" textLength="171.6" fill="#9198a1">"youtube","bandcamp"]}</text>
+<text x="28" y="104" textLength="218.4">/demo/night-drive-master.wav</text>
+<text x="43.6" y="124" textLength="296.4">wav, pcm_s24le, 44100 Hz, stereo, 3:32</text>
+<text x="43.6" y="164" textLength="148.2">Integrated loudness</text><text x="215.2" y="164" textLength="70.2">−7.5 LUFS</text>
+<text x="43.6" y="184" textLength="109.2">Loudness range</text><text x="215.2" y="184" textLength="46.8">5.6 LU</text>
+<text x="43.6" y="204" textLength="156">Max short-term (3 s)</text><text x="215.2" y="204" textLength="70.2">−6.2 LUFS</text>
+<text x="43.6" y="224" textLength="241.8">Max momentary (0.4 s) −5.8 LUFS</text>
+<text x="43.6" y="244" textLength="70.2">True peak</text><text x="215.2" y="244" textLength="78" fill="#d29922">+0.25 dBTP</text><text x="308.8" y="244" textLength="124.8">(4x oversampled)</text>
+<text x="43.6" y="264" textLength="85.8">Sample peak</text><text x="215.2" y="264" textLength="78">−0.40 dBFS</text>
+<text x="28" y="304" textLength="93.6">On delivery:</text>
+<text x="43.6" y="324" textLength="124.8">Spotify (Normal)</text><text x="254.2" y="324" textLength="530.4">Turned down 6.5 dB to −14.0 LUFS. True peak is +0.3 dBTP; the stated</text>
+<text x="254.2" y="344" textLength="163.8">maximum is −2.0 dBTP.</text>
+<text x="43.6" y="364" textLength="195">Apple Music (Sound Check)</text><text x="254.2" y="364" textLength="530.4">Turned down 8.5 dB to −16.0 LUFS. True peak is +0.3 dBTP; the stated</text>
+<text x="254.2" y="384" textLength="163.8">maximum is −1.0 dBTP.</text>
+<text x="43.6" y="404" textLength="54.6">YouTube</text><text x="254.2" y="404" textLength="335.4">No published figure, so nothing to compute.</text>
+<text x="43.6" y="424" textLength="62.4">Bandcamp</text><text x="254.2" y="424" textLength="436.8">Played as mastered. Bandcamp says it does not normalise.</text>
+<text x="28" y="444" textLength="23.4" fill="#9198a1">...</text>
+<text x="28" y="484" fill="#9198a1">&gt;</text><text x="43.6" y="484" textLength="78" font-weight="bold">noise_dose</text><text x="129.4" y="484" textLength="616.2" fill="#9198a1">{"segments":[{"level_dba":97,"minutes":60,"label":"rehearsal"},{"level_dba":85,</text>
+<text x="43.6" y="504" textLength="468" fill="#9198a1">"minutes":90,"label":"train, earbuds"}],"then_level_dba":80}</text>
+<text x="28" y="524" textLength="312">2 h 30 min in total, averaging 93.4 dBA.</text>
+<text x="43.6" y="544" textLength="78">NIOSH dose</text><text x="160.6" y="544" textLength="31.2" fill="#ff7b72">219%</text><text x="215.2" y="544" textLength="148.2">8-hour TWA 88.4 dBA</text>
+<text x="43.6" y="564" textLength="70.2">OSHA dose</text><text x="168.4" y="564" textLength="23.4" fill="#3fb950">42%</text><text x="215.2" y="564" textLength="148.2">8-hour TWA 83.8 dBA</text>
+<text x="43.6" y="584" textLength="54.6">WHO-ITU</text><text x="160.6" y="584" textLength="31.2" fill="#ff7b72">137%</text><text x="215.2" y="584" textLength="163.8">of a week’s allowance</text>
+<text x="28" y="604" textLength="397.8">Left today at 80 dBA: NIOSH none, OSHA 18 h 27 min.</text>
+<text x="28" y="624" textLength="530.4">Over the NIOSH limit and legal under OSHA. Both statements are true.</text>
+<text x="28" y="644" textLength="756.6">This is arithmetic from published exposure limits, not a medical device and not advice about your</text>
+<text x="28" y="664" textLength="62.4">hearing.</text>
+</g>
+</svg>
