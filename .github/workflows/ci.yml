@@ -43,9 +43,6 @@ jobs:
   audit:
     name: mcp-pedant audit of the built server
     runs-on: ubuntu-latest
-    env:
-      # todays_dose is read-only and gets called; keep its log out of the home directory.
-      TOO_LOUD_DATA_DIR: ${{ runner.temp }}/too-loud-data
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -60,3 +57,6 @@ jobs:
         with:
           target: node dist/index.js
           fail-on: low
+        env:
+          # todays_dose is read-only, so it gets called. Keep its log out of the home directory.
+          TOO_LOUD_DATA_DIR: ${{ runner.temp }}/too-loud-data
