@@ -24,7 +24,11 @@ export default tseslint.config(
         'error',
         {
           allowForKnownSafeCalls: [
-            { from: 'package', name: ['test', 'before', 'after'], package: 'node:test' },
+            {
+              from: 'package',
+              name: ['test', 'describe', 'before', 'after'],
+              package: 'node:test',
+            },
           ],
         },
       ],

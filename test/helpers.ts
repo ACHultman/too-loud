@@ -6,6 +6,16 @@ import type { AnalyzeLimits } from '../src/analyze.ts';
 import type { OpenOptions } from '../src/audio/open.ts';
 import type { Signal } from './signals.ts';
 
+/**
+ * The two protocol eras a server has to serve today. The SDK client defaults
+ * to the 2025 handshake, so a suite that does not ask for 2026-07-28 never
+ * sends a single request of it, and passes.
+ */
+export const ERAS = [
+  { era: '2026-07-28', mode: { pin: '2026-07-28' }, negotiated: '2026-07-28' },
+  { era: 'the 2025 handshake', mode: 'legacy', negotiated: '2025-11-25' },
+] as const;
+
 export const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 
 export const OPEN: OpenOptions = { maxBytes: 64 * 1024 ** 2, allowedDirs: [], env: {} };

@@ -4,6 +4,46 @@ Notable changes to too-loud. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
+A hardening release. One fix matters more than the rest.
+
+**0.1.0 could silently drop dose-log entries.** If more than one copy of the server wrote to the same dose log at once (two MCP clients on one machine is enough), each read the file, added its entry and wrote the whole file back, and the later write erased the earlier entry. No error was reported to anyone. Measured against the built 0.1.0: six server processes logging one entry each, five rounds, kept 5 of 30. If you ran 0.1.0 from more than one client, the totals `todays_dose` reports for that period may be too low, and the missing entries cannot be recovered. With a single client, writes were already serialised and nothing was lost.
+
+### Fixed
+
+- The dose log is locked across processes for each read-modify-write, with a lock file beside it. A lock left by a process that died is taken over after ten seconds. A writer that cannot get the lock within fifteen reports `log_busy` and says nothing was changed, instead of losing the entry. The file format is unchanged and a 0.1.0 log loads as it is.
+- An unexpected exception is no longer passed to the model as `Unexpected failure: <whatever it said>`. It is logged in full to stderr, and the model gets one fixed sentence ending `[internal_error]`. Failures the user can fix keep their own messages and codes.
+- A dose-log directory that cannot be created or written is reported as `log_unwritable`, naming the directory and the system's error code.
+- A request the client cancelled is answered `Cancelled.` whatever the SDK aborted it with, and is not logged as a fault.
+- The server passes an `onerror` to the SDK, so a failure while setting up a connection is written to stderr instead of vanishing.
+- The SIGINT and SIGTERM handlers are installed before the `listening on stdio` line is written, so a signal sent as soon as that line appears closes the transport and exits 0 instead of killing the process.
+- `--version` and `--help` no longer call `process.exit()` straight after writing, which could cut off output going down a pipe.
+
+### Changed: behaviour you may notice
+
+- **Tool inputs are strict.** A parameter a tool's schema does not list is now refused, as an `isError` result that names it (`Unrecognized key: "lable"`). 0.1.0 ignored it and carried on, so `log_exposure` with `lable` logged an unlabelled entry. A caller that was sending extra keys will now get an error. This applies to all seven tools and to the `calibration` and `segments` objects inside them. Published input schemas now carry `additionalProperties: false`.
+- **Relative paths in the environment are refused at startup.** `TOO_LOUD_DATA_DIR`, each entry of `TOO_LOUD_ALLOWED_DIRS`, and a `TOO_LOUD_FFMPEG` with a directory in it have to be absolute, or be `~` or start with `~/`, which is now expanded to the home directory. Anything else exits with code 1 and a line on stderr. 0.1.0 took a relative path from the working directory, wherever the client had started the server. A bare command name in `TOO_LOUD_FFMPEG` is still looked up on the `PATH`.
+- **An unknown command-line argument exits with code 2** and a pointer to `--help`. 0.1.0 ignored it and started the server.
+- **A dose log the server cannot fully read is refused, not treated as empty.** 0.1.0 skipped entries it could not read and took a file with no `entries` list for an empty log, and the next write then replaced the file without them. Now `todays_dose`, `log_exposure` and `clear_dose_log` all report `log_unreadable`, change nothing, and say to move the file aside. A log written by 0.1.0 is not affected.
+- Settings are read once at startup, not once per connection.
+- A write to the dose log leaves `dose-log.json.lock` in the data directory for the few milliseconds it takes.
+
+### Added
+
+- `npm run smoke`: packs the project, installs the tarball in an empty directory and holds a session with the installed server in both protocol eras.
+- `npm run check`, `npm run pedant` and `npm run validate:server-json` (against the MCP Registry's schema, vendored in `schemas/`).
+- Tests drive the server in both protocol eras, 2026-07-28 and the 2025 handshake, in memory and over stdio. 0.1.0's tests only ever used the 2025 handshake.
+- A test with six server processes writing one dose log.
+- CI: install from git with `npx` on npm 10, 11 and 12; a time limit on every job; the mcp-pedant audit run with `--probe-writes`, followed by a check that it wrote nothing; `server.json` validated; the tarball smoke test.
+- A release workflow: publishing a GitHub Release checks the tag against `package.json`, builds the MCP Bundle on the tagged commit and attaches it with a `server.json` carrying its SHA-256. Nothing is published to npm or to the MCP Registry.
+- Dependabot for the GitHub Actions and the npm dependencies.
+
+### Not verified
+
+- The stale-lock takeover has a window I did not close: it needs a writer to crash holding the lock and two others to take the lock over within microseconds of each other. The holder re-checks its lock immediately before replacing the file, which narrows it and does not remove it.
+- The lock is tested on Linux, macOS and Windows in CI on local disks. I have not tried a data directory on a network file system.
+
 ## [0.1.0] - 2026-12-24
 
 The first release.
@@ -26,5 +66,6 @@ The first release.
 
 - EBU Tech 3341 cases 7 and 8 and Tech 3342 cases 5 and 6 need recordings the EBU distributes under terms that forbid redistribution. They are opt-in (`TOO_LOUD_EBU_DIR`) and I have not been able to run them.
 
-[Unreleased]: https://github.com/ACHultman/too-loud/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ACHultman/too-loud/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/ACHultman/too-loud/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ACHultman/too-loud/releases/tag/v0.1.0

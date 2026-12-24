@@ -1,5 +1,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
+import { absolutePathSetting } from '../config.ts';
 import { type AudioBlock, type AudioFormat, type AudioSource, UserError } from './types.ts';
 
 /**
@@ -45,15 +47,26 @@ export interface FfmpegTools {
   ffprobe: string;
 }
 
-/** Where to find ffmpeg, or null when the user has switched it off. */
-export function ffmpegTools(env: NodeJS.ProcessEnv = process.env): FfmpegTools | null {
+/**
+ * Where to find ffmpeg, or null when the user has switched it off. A bare
+ * command name is looked up on the PATH. Anything with a directory in it is a
+ * path, and follows the rule for paths from the environment: absolute, or ~/.
+ */
+export function ffmpegTools(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+): FfmpegTools | null {
+  const rules = platform === 'win32' ? path.win32 : path.posix;
   const configured = env.TOO_LOUD_FFMPEG?.trim();
   if (configured === 'off' || configured === '0' || configured === 'false') return null;
-  const ffmpeg = configured !== undefined && configured !== '' ? configured : 'ffmpeg';
-  const probeName = path.basename(ffmpeg).replace(/ffmpeg/i, 'ffprobe');
-  // A bare command name is looked up on the PATH; anything else has a directory.
-  const bare = path.basename(ffmpeg) === ffmpeg;
-  return { ffmpeg, ffprobe: bare ? probeName : path.join(path.dirname(ffmpeg), probeName) };
+  const named = configured !== undefined && configured !== '' ? configured : 'ffmpeg';
+  const bare = rules.basename(named) === named && named !== '~';
+  const ffmpeg = bare
+    ? named
+    : absolutePathSetting('TOO_LOUD_FFMPEG', named, platform, home, 'TOO_LOUD_FFMPEG is');
+  const probeName = rules.basename(ffmpeg).replace(/ffmpeg/i, 'ffprobe');
+  return { ffmpeg, ffprobe: bare ? probeName : rules.join(rules.dirname(ffmpeg), probeName) };
 }
 
 interface ProbeResult {

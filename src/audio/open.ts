@@ -3,6 +3,7 @@ import { type FileHandle, open, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { absolutePathSetting } from '../config.ts';
 import { openAiff } from './aiff.ts';
 import { ffmpegAvailable, ffmpegTools, openWithFfmpeg } from './ffmpeg.ts';
 import { fileReader, openFlac } from './flac.ts';
@@ -20,12 +21,28 @@ export interface OpenOptions {
 const GIB = 1024 ** 3;
 const DEFAULT_MAX_BYTES = 2 * GIB;
 
-export function openOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): OpenOptions {
+export function openOptionsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+): OpenOptions {
   const megabytes = Number(env.TOO_LOUD_MAX_FILE_MB);
+  const delimiter = (platform === 'win32' ? path.win32 : path.posix).delimiter;
   const dirs = (env.TOO_LOUD_ALLOWED_DIRS ?? '')
-    .split(path.delimiter)
+    .split(delimiter)
     .map((dir) => dir.trim())
-    .filter((dir) => dir !== '');
+    .filter((dir) => dir !== '')
+    // A relative entry would allow a directory nobody named: whatever it means
+    // from wherever the client started the server.
+    .map((dir) =>
+      absolutePathSetting(
+        'TOO_LOUD_ALLOWED_DIRS',
+        dir,
+        platform,
+        home,
+        'TOO_LOUD_ALLOWED_DIRS contains',
+      ),
+    );
   return {
     maxBytes:
       Number.isFinite(megabytes) && megabytes > 0 ? megabytes * 1024 ** 2 : DEFAULT_MAX_BYTES,

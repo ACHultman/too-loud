@@ -7,8 +7,10 @@
  * SHA-256. So this also writes build/server.json, which is the committed
  * server.json with that hash filled in.
  *
- * It publishes nothing. Attaching the file to a release and running
- * `mcp-publisher publish` are done by hand; see the README.
+ * It publishes nothing. Publishing a GitHub Release runs
+ * .github/workflows/release.yml, which builds this on the tagged commit and
+ * attaches both files. Running `mcp-publisher publish` stays a decision made
+ * by hand; see the README.
  */
 
 import { execFileSync } from 'node:child_process';
