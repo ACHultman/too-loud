@@ -100,6 +100,12 @@ function failure(error: unknown): { content: { type: 'text'; text: string }[]; i
 
 // ---------------------------------------------------------------------------
 // Schemas
+//
+// Every input is a strict object, nested ones too. With z.object a parameter
+// the schema does not know is dropped in silence: `lable` for `label` logged an
+// unlabelled entry and reported success. A strict object publishes
+// `additionalProperties: false`, and the SDK refuses the call with an isError
+// result that names the key, before any handler runs.
 
 const levelDba = z
   .number()
@@ -118,7 +124,7 @@ const targetIds = z
   );
 
 const calibrationInput = z
-  .object({
+  .strictObject({
     spl_at_full_scale_db: z
       .number()
       .optional()
@@ -260,7 +266,7 @@ export function createServer(config: ServerConfig): McpServer {
         'Reports what each delivery target would do to it. WAV, AIFF and FLAC are decoded ' +
         'natively; other formats need ffmpeg installed. Results are digital levels. An ' +
         'estimate of sound pressure and noise dose is added only when a calibration is given.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         path: z.string().min(1).max(4096).describe('Absolute path to a local audio file.'),
         targets: targetIds,
         calibration: calibrationInput.optional(),
@@ -365,7 +371,7 @@ export function createServer(config: ServerConfig): McpServer {
         'and links the source; platforms that publish no figure are listed as such. Use when ' +
         'there is a LUFS figure but no file to measure. For a file, call measure_loudness, ' +
         'which includes this comparison.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         integrated_lufs: z.number().min(-70).max(5).describe('Integrated loudness, LUFS.'),
         true_peak_dbtp: z.number().min(-70).max(12).optional().describe('Maximum true peak, dBTP.'),
         targets: targetIds,
@@ -416,7 +422,7 @@ export function createServer(config: ServerConfig): McpServer {
         'NIOSH recommended limit (85 dBA for 8 h, 3 dB exchange) and the OSHA permissible ' +
         'limit (90 dBA for 8 h, 5 dB exchange), and per week under the WHO-ITU safe listening ' +
         'allowance. The level is sound pressure in dBA, not LUFS.',
-      inputSchema: z.object({ level_dba: levelDba }),
+      inputSchema: z.strictObject({ level_dba: levelDba }),
       outputSchema: z.object({
         level_dba: z.number(),
         niosh_minutes_per_day: z.number().nullable(),
@@ -476,7 +482,7 @@ export function createServer(config: ServerConfig): McpServer {
 
   // -- noise_dose -----------------------------------------------------------
 
-  const segmentIn = z.object({
+  const segmentIn = z.strictObject({
     level_dba: levelDba,
     minutes,
     label: z.string().max(80).optional().describe('What this was, e.g. "rehearsal".'),
@@ -493,7 +499,7 @@ export function createServer(config: ServerConfig): McpServer {
         'allowance, and optionally how long is left today at a given level. Use when the ' +
         'user describes an exposure and wants it worked out. It reads and writes nothing: ' +
         'to add a session to the running log, use log_exposure.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         segments: z
           .array(segmentIn)
           .min(1)
@@ -631,7 +637,7 @@ export function createServer(config: ServerConfig): McpServer {
         'return today\u2019s running total. The log is one JSON file on this machine. Use ' +
         'when the user wants a session remembered towards today\u2019s total. Do not use it ' +
         'for a what-if: noise_dose answers those without writing anything.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         level_dba: levelDba,
         minutes,
         label: z.string().max(80).optional().describe('What this was.'),
@@ -679,7 +685,7 @@ export function createServer(config: ServerConfig): McpServer {
         'of the WHO-ITU weekly allowance used over the last 7 days, and optionally the time ' +
         'left today at a given level. Use when the user asks how much exposure they have ' +
         'had today or this week. It knows only what log_exposure has recorded.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         then_level_dba: levelDba
           .optional()
           .describe('If given, also report how long is left today at this level.'),
@@ -712,7 +718,7 @@ export function createServer(config: ServerConfig): McpServer {
       description:
         'Delete entries from the local dose log: today\u2019s, or all of them. Use only when ' +
         'the user asks for their log to be cleared. The entries are gone for good.',
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         scope: z.enum(['today', 'all']).describe('Which entries to delete.'),
       }),
       outputSchema: z.object({ removed: z.number(), scope: z.enum(['today', 'all']) }),

@@ -458,3 +458,52 @@ test('cancelling the request stops the decode', async () => {
   await caller.close();
   await watched.close();
 });
+
+// -- unknown parameters ------------------------------------------------------
+
+test('every tool input schema is closed, nested objects included', async () => {
+  const { tools } = await client.listTools();
+  assert.equal(tools.length, 7);
+  const open: string[] = [];
+  const walk = (schema: unknown, where: string): void => {
+    if (typeof schema !== 'object' || schema === null) return;
+    const node = schema as Record<string, unknown>;
+    if (node.type === 'object' && node.additionalProperties !== false) open.push(where);
+    for (const [key, value] of Object.entries(node)) {
+      if (Array.isArray(value))
+        value.forEach((item, i) => {
+          walk(item, `${where}.${key}[${i}]`);
+        });
+      else walk(value, `${where}.${key}`);
+    }
+  };
+  for (const tool of tools) walk(tool.inputSchema, tool.name);
+  assert.deepEqual(open, []);
+});
+
+test('a misspelled parameter is refused by name, and nothing is logged', async () => {
+  await call('clear_dose_log', { scope: 'all' });
+  const cases: [string, Record<string, unknown>, RegExp][] = [
+    ['log_exposure', { level_dba: 94, minutes: 30, lable: 'rehearsal' }, /"lable"/],
+    ['noise_dose', { segments: [{ level_dba: 94, minutes: 30, lable: 'x' }] }, /"lable"/],
+    ['noise_dose', { segments: [{ level_dba: 94, minutes: 30 }], then_level: 85 }, /"then_level"/],
+    ['todays_dose', { then_level: 85 }, /"then_level"/],
+    ['listening_time', { level_dba: 94, level: 94 }, /"level"/],
+    ['compare_targets', { integrated_lufs: -14, true_peak: -1 }, /"true_peak"/],
+    ['measure_loudness', { path: tone, target: ['spotify'] }, /"target"/],
+    [
+      'measure_loudness',
+      { path: tone, calibration: { spl_at_full_scale: 100 } },
+      /"spl_at_full_scale"/,
+    ],
+    ['clear_dose_log', { scope: 'today', confirm: true }, /"confirm"/],
+  ];
+  for (const [name, args, pattern] of cases) {
+    const result = await call(name, args);
+    assert.equal(result.isError, true, `${name} accepted ${JSON.stringify(args)}`);
+    assert.match(text(result), /Unrecognized key/);
+    assert.match(text(result), pattern);
+  }
+  const today = data<{ entries: unknown[] }>(await call('todays_dose', {}));
+  assert.deepEqual(today.entries, []);
+});
