@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { type Measurement, measureFile } from '../src/analyze.ts';
 import { readExtended80 } from '../src/audio/aiff.ts';
 import { bufferReader, openFlac } from '../src/audio/flac.ts';
+import { decodePcm, type PcmLayout } from '../src/audio/pcm.ts';
 import { UserError } from '../src/audio/types.ts';
 import { encodeAiff, FIXTURES, LIMITS, OPEN, scratchDir } from './helpers.ts';
 import { encodeWav, noise, type Signal, tones } from './signals.ts';
@@ -136,6 +137,64 @@ test('WAV: a header with no audio after it is an empty file', async () => {
     measureFile(write('empty.wav', encodeWav([new Float64Array(0)], 48_000)), OPEN, LIMITS),
     'empty_file',
   );
+});
+
+test('PCM: every sample format decodes bit-for-bit as the general reader does', () => {
+  const layouts: PcmLayout[] = [
+    { kind: 'uint', bytesPerSample: 1, littleEndian: true },
+    ...[1, 2, 3, 4].flatMap((bytesPerSample) =>
+      [true, false].map((littleEndian): PcmLayout => ({
+        kind: 'int',
+        bytesPerSample,
+        littleEndian,
+      })),
+    ),
+    ...[4, 8].flatMap((bytesPerSample) =>
+      [true, false].map((littleEndian): PcmLayout => ({
+        kind: 'float',
+        bytesPerSample,
+        littleEndian,
+      })),
+    ),
+  ];
+  const frames = 1000;
+  for (const layout of layouts) {
+    const { kind, bytesPerSample: size, littleEndian: le } = layout;
+    for (const count of [1, 2, 6]) {
+      // Random bytes: every bit pattern, including both rails and float NaNs.
+      const bytes = Buffer.from(
+        Uint8Array.from(noise(frames * count * size, size * 7 + count), (v) => (v + 1) * 128),
+      );
+      const decoded = Array.from({ length: count }, () => new Float64Array(frames));
+      decodePcm(bytes, layout, decoded, frames);
+      for (let i = 0; i < frames; i++) {
+        for (let c = 0; c < count; c++) {
+          const offset = (i * count + c) * size;
+          let expected: number;
+          if (kind === 'float') {
+            expected =
+              size === 4
+                ? le
+                  ? bytes.readFloatLE(offset)
+                  : bytes.readFloatBE(offset)
+                : le
+                  ? bytes.readDoubleLE(offset)
+                  : bytes.readDoubleBE(offset);
+            if (!Number.isFinite(expected)) expected = 0;
+          } else if (kind === 'uint') {
+            expected = (bytes[offset]! - 128) / 128;
+          } else {
+            const raw = le ? bytes.readIntLE(offset, size) : bytes.readIntBE(offset, size);
+            expected = raw / 2 ** (size * 8 - 1);
+          }
+          assert.ok(
+            Object.is(decoded[c]![i], expected),
+            `${kind} ${size * 8}-bit ${le ? 'LE' : 'BE'}, ${count} ch, frame ${i}`,
+          );
+        }
+      }
+    }
+  }
 });
 
 /** A RIFF-style chunk: id, little-endian size, body, pad byte if odd. */

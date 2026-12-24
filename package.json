@@ -28,6 +28,8 @@
     "format": "prettier --write .",
     "test": "npm run build && node --test \"test/**/*.test.ts\"",
     "conformance": "node scripts/conformance.ts",
+    "bench": "node scripts/bench.ts",
+    "truepeak-study": "node scripts/truepeak-study.ts",
     "demo": "npm run build && node scripts/demo.ts"
   },
   "keywords": [

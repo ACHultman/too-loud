@@ -160,6 +160,78 @@ class BitReader {
       return count + zeros;
     }
   }
+
+  /**
+   * Decode `count` Rice-coded residuals with parameter `k` into `out[index..]`.
+   *
+   * The same reads as `readUnary` then `readBits(k)`, once per sample, but with
+   * the reader's state held in locals for the length of the partition. This
+   * loop is half the cost of decoding a FLAC file.
+   */
+  readRice(out: Samples, index: number, count: number, k: number): void {
+    const { data, end } = this;
+    let { pos, cache, bits } = this;
+    const scale = 2 ** k;
+    const lowBits = Math.min(k, 16);
+    const lowMask = (1 << lowBits) - 1;
+    const highBits = k - lowBits;
+    const highMask = (1 << highBits) - 1;
+
+    for (let i = 0; i < count; i++) {
+      // Top up while a whole byte fits, so most codes need no further reads.
+      while (bits <= 23 && pos < end) {
+        cache = (cache << 8) | data[pos++]!;
+        bits += 8;
+      }
+
+      let quotient = 0;
+      for (;;) {
+        if (bits === 0) {
+          if (pos >= end) throw new TruncatedError();
+          cache = data[pos++]!;
+          bits = 8;
+        }
+        const pending = cache & ((1 << bits) - 1);
+        if (pending === 0) {
+          quotient += bits;
+          bits = 0;
+          continue;
+        }
+        const zeros = Math.clz32(pending) - (32 - bits);
+        quotient += zeros;
+        bits -= zeros + 1;
+        break;
+      }
+
+      let remainder = 0;
+      if (highBits > 0) {
+        while (bits < highBits) {
+          if (pos >= end) throw new TruncatedError();
+          cache = (cache << 8) | data[pos++]!;
+          bits += 8;
+        }
+        bits -= highBits;
+        remainder = ((cache >>> bits) & highMask) * 65536;
+      }
+      if (lowBits > 0) {
+        while (bits < lowBits) {
+          if (pos >= end) throw new TruncatedError();
+          cache = (cache << 8) | data[pos++]!;
+          bits += 8;
+        }
+        bits -= lowBits;
+        remainder += (cache >>> bits) & lowMask;
+      }
+
+      // Undo the zigzag fold: even values are positive, odd ones negative.
+      const folded = quotient * scale + remainder;
+      out[index + i] = (folded & 1) === 0 ? folded / 2 : -(folded + 1) / 2;
+    }
+
+    this.pos = pos;
+    this.cache = cache;
+    this.bits = bits;
+  }
 }
 
 interface StreamInfo {
@@ -254,12 +326,8 @@ function readResidual(bits: BitReader, out: Samples, order: number, blockSize: n
       const width = bits.readBits(5);
       for (let i = 0; i < count; i++) out[index++] = width === 0 ? 0 : bits.readSigned(width);
     } else {
-      const scale = 2 ** parameter;
-      for (let i = 0; i < count; i++) {
-        const quotient = bits.readUnary();
-        const folded = quotient * scale + bits.readBits(parameter);
-        out[index++] = folded % 2 === 0 ? folded / 2 : -(folded + 1) / 2;
-      }
+      bits.readRice(out, index, count, parameter);
+      index += count;
     }
   }
 }

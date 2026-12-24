@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Analyzer } from '../src/analyze.ts';
-import { A_WEIGHTING_POLES, aWeightingDb, aWeightingFilterDb } from '../src/dsp/aweighting.ts';
-import { magnitudeDb, poleFrequency, retune } from '../src/dsp/biquad.ts';
+import {
+  A_WEIGHTING_POLES,
+  aWeighting,
+  aWeightingDb,
+  aWeightingFilterDb,
+} from '../src/dsp/aweighting.ts';
+import {
+  type BiquadCoefficients,
+  BiquadChain,
+  magnitudeDb,
+  poleFrequency,
+  retune,
+} from '../src/dsp/biquad.ts';
 import { channelLayout, K_STAGE_1, K_STAGE_2, kWeighting } from '../src/dsp/kweighting.ts';
 import {
   kaiserPhases,
@@ -217,4 +228,44 @@ test('silence and very short input yield nulls, not numbers', () => {
 
 test('unsupported sample rates are refused', () => {
   assert.throws(() => new Analyzer(4000, 1), /outside what this meter supports/);
+});
+
+/** The textbook loop: one section at a time, one pass over the block each. */
+function referenceCascade(sections: readonly BiquadCoefficients[], input: Float64Array) {
+  let signal = input;
+  for (const { b0, b1, b2, a1, a2 } of sections) {
+    const out = new Float64Array(signal.length);
+    let z1 = 0;
+    let z2 = 0;
+    for (let i = 0; i < signal.length; i++) {
+      const x = signal[i]!;
+      const y = b0 * x + z1;
+      z1 = b1 * x - a1 * y + z2;
+      z2 = b2 * x - a2 * y;
+      out[i] = y;
+    }
+    signal = out;
+  }
+  return signal;
+}
+
+test('the biquad chain is bit-for-bit the one-section-at-a-time filter, however it is fed', () => {
+  const input = noise(30_000, 23);
+  const a = aWeighting(44_100);
+  const k = kWeighting(44_100);
+  // One, two, three, four and five sections: both the paired loop and the odd one out.
+  for (const sections of [[k[0]], k, a, [...a, k[0]], [...a, ...k]]) {
+    const expected = referenceCascade(sections, input);
+    const chain = new BiquadChain(sections);
+    const actual = new Float64Array(input.length);
+    for (let start = 0; start < input.length; start += 4099) {
+      const frames = Math.min(4099, input.length - start);
+      const part = new Float64Array(frames);
+      chain.process(input.subarray(start, start + frames), part, frames);
+      actual.set(part, start);
+    }
+    for (let i = 0; i < input.length; i++) {
+      assert.ok(Object.is(actual[i], expected[i]), `${sections.length} sections, sample ${i}`);
+    }
+  }
 });

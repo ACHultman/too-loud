@@ -123,12 +123,49 @@ export class BiquadChain {
   /** Filter `input[0..frames)` into `output[0..frames)`. The two may alias. */
   process(input: ArrayLike<number>, output: Float64Array, frames: number): void {
     const { coeffs, state } = this;
-    for (let s = 0; s < this.sections; s++) {
-      const b0 = coeffs[s * 5]!;
-      const b1 = coeffs[s * 5 + 1]!;
-      const b2 = coeffs[s * 5 + 2]!;
-      const a1 = coeffs[s * 5 + 3]!;
-      const a2 = coeffs[s * 5 + 4]!;
+    // Sections are run two at a time in one pass over the block. Each sample
+    // sees the same operations in the same order as it would one section at a
+    // time, so the output is identical; it just touches the block less often.
+    let s = 0;
+    for (; s + 1 < this.sections; s += 2) {
+      const c = s * 5;
+      const b0 = coeffs[c]!;
+      const b1 = coeffs[c + 1]!;
+      const b2 = coeffs[c + 2]!;
+      const a1 = coeffs[c + 3]!;
+      const a2 = coeffs[c + 4]!;
+      const d0 = coeffs[c + 5]!;
+      const d1 = coeffs[c + 6]!;
+      const d2 = coeffs[c + 7]!;
+      const e1 = coeffs[c + 8]!;
+      const e2 = coeffs[c + 9]!;
+      let z1 = state[s * 2]!;
+      let z2 = state[s * 2 + 1]!;
+      let w1 = state[s * 2 + 2]!;
+      let w2 = state[s * 2 + 3]!;
+      const src = s === 0 ? input : output;
+      for (let i = 0; i < frames; i++) {
+        const x = src[i]!;
+        const y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        const v = d0 * y + w1;
+        w1 = d1 * y - e1 * v + w2;
+        w2 = d2 * y - e2 * v;
+        output[i] = v;
+      }
+      state[s * 2] = flush(z1);
+      state[s * 2 + 1] = flush(z2);
+      state[s * 2 + 2] = flush(w1);
+      state[s * 2 + 3] = flush(w2);
+    }
+    if (s < this.sections) {
+      const c = s * 5;
+      const b0 = coeffs[c]!;
+      const b1 = coeffs[c + 1]!;
+      const b2 = coeffs[c + 2]!;
+      const a1 = coeffs[c + 3]!;
+      const a2 = coeffs[c + 4]!;
       let z1 = state[s * 2]!;
       let z2 = state[s * 2 + 1]!;
       const src = s === 0 ? input : output;
@@ -139,9 +176,13 @@ export class BiquadChain {
         z2 = b2 * x - a2 * y;
         output[i] = y;
       }
-      // Flush denormals so a long digital silence does not slow the loop down.
-      state[s * 2] = Math.abs(z1) < 1e-300 ? 0 : z1;
-      state[s * 2 + 1] = Math.abs(z2) < 1e-300 ? 0 : z2;
+      state[s * 2] = flush(z1);
+      state[s * 2 + 1] = flush(z2);
     }
   }
+}
+
+/** Flush denormals so a long digital silence does not slow the loop down. */
+function flush(value: number): number {
+  return Math.abs(value) < 1e-300 ? 0 : value;
 }
