@@ -39,23 +39,23 @@ When the header gives no rate, when the rate is outside the meter's 16 to 768 kH
 
 The same files through the page and through the server's path (`measureFile`: native decoders, or ffmpeg 9.0.1), on macOS. The file is `scripts/demo-signal.ts`, 20 seconds at 44.1 kHz unless it says otherwise: a loop into a clipper, about -10 LUFS. Differences are page minus server. "0" means under 1e-12.
 
-| File                     | Engine          | Integrated, LU | True peak, dB | Sample peak, dB |
-| ------------------------ | --------------- | -------------- | ------------- | --------------- |
-| WAV 24-bit               | all three       | 0              | 0             | 0               |
-| WAV 32-bit float, 48 kHz | all three       | 0              | 0             | 0               |
-| WAV 24-bit, 96 kHz       | all three       | 0              | 0             | 0               |
-| WAV 16-bit               | WebKit          | 0              | 0             | 0               |
-| WAV 16-bit               | Chrome, Firefox | +0.00013       | +0.00026      | +0.00026        |
-| FLAC 16-bit              | Firefox, WebKit | 0              | 0             | 0               |
-| FLAC 16-bit              | Chrome          | +0.00013       | +0.00026      | +0.00026        |
-| Apple Lossless, AIFF     | WebKit          | 0              | 0             | 0               |
-| MP3 192 kbit/s           | Chrome          | +0.000001      | +0.0000005    | 0               |
-| MP3 192 kbit/s           | Firefox         | +0.00013       | +0.00009      | -0.00003        |
-| MP3 192 kbit/s           | WebKit          | -0.00002       | +0.00014      | -0.00003        |
-| MP3 96 kbit/s, 22.05 kHz | WebKit          | -0.0086        | +0.0001       | +0.0001         |
-| AAC 192 kbit/s in M4A    | all three       | under 0.00004  | +0.000002     | +0.000002       |
-| Opus 160 kbit/s          | all three       | under 0.000001 | under 1e-7    | 0               |
-| Ogg Vorbis               | all three       | +0.0001        | **+0.74**     | **+0.74**       |
+| File                              | Engine          | Integrated, LU | True peak, dB | Sample peak, dB |
+| --------------------------------- | --------------- | -------------- | ------------- | --------------- |
+| WAV 24-bit                        | all three       | 0              | 0             | 0               |
+| WAV 32-bit float, 48 kHz          | all three       | 0              | 0             | 0               |
+| WAV 24-bit, 96 kHz                | all three       | 0              | 0             | 0               |
+| WAV 16-bit                        | WebKit          | 0              | 0             | 0               |
+| WAV 16-bit                        | Chrome, Firefox | +0.00013       | +0.00026      | +0.00026        |
+| FLAC 16-bit                       | Firefox, WebKit | 0              | 0             | 0               |
+| FLAC 16-bit                       | Chrome          | +0.00013       | +0.00026      | +0.00026        |
+| Apple Lossless, AIFF              | WebKit          | 0              | 0             | 0               |
+| MP3 192 kbit/s                    | Chrome          | +0.000001      | +0.0000005    | 0               |
+| MP3 192 kbit/s                    | Firefox         | +0.00013       | +0.00009      | -0.00003        |
+| MP3 192 kbit/s                    | WebKit          | -0.00002       | +0.00014      | -0.00003        |
+| MP3 96 kbit/s, 22.05 kHz          | WebKit          | -0.0086        | +0.0001       | +0.0001         |
+| AAC 192 kbit/s in M4A             | all three       | under 0.00004  | +0.000002     | +0.000002       |
+| Opus 160 kbit/s                   | all three       | under 0.000001 | under 1e-7    | 0               |
+| Ogg Vorbis, from ffmpeg's encoder | all three       | +0.0001        | **+0.74**     | **+0.74**       |
 
 Three things in that table are worth a sentence.
 
@@ -63,7 +63,9 @@ The 0.00026 dB on 16-bit files is 20 log10(32768 / 32767). Chrome and Firefox re
 
 The WebKit 22.05 kHz MP3 is the largest loudness difference I found in a file that decoded properly: 0.009 LU, with loudness range off by 0.013 LU.
 
-The Vorbis row is a disagreement between decoders that I have not resolved. All three browsers read the same true peak, 0.74 dB above what ffmpeg 9.0.1 reads from the same file, while loudness agrees to 0.001 LU. The file came from ffmpeg's built-in Vorbis encoder, because the ffmpeg on my machine has no libvorbis. One file is not much evidence. If you measure Ogg Vorbis and the true peak matters, treat it as uncertain by that much.
+The Vorbis row is a disagreement I can only half explain. On macOS all three browsers read the same true peak, 0.74 dB above what ffmpeg 9.0.1 reads from the same file, while loudness agrees to 0.001 LU. That file came from ffmpeg's built-in Vorbis encoder, because the ffmpeg on my machine has no libvorbis. In CI on Linux, where the file comes from libvorbis, all three browsers agree with ffmpeg to 0.000001 dB. So it looks like something about that one encoder's output and not about Vorbis in a browser. I have not found out what.
+
+On Linux in CI, WebKit decodes through GStreamer, and two rows come out differently from macOS. Opus reads 0.32 dB lower in true peak and sample peak than ffmpeg, with loudness within 0.0004 LU. MP3 reads 0.008 LU lower at 44.1 kHz and 0.019 LU lower at 22.05 kHz, with loudness range 0.011 LU lower. Chromium and Firefox on Linux match their macOS rows, except that their Vorbis row is zero.
 
 ### What resampling would have cost
 
@@ -83,6 +85,7 @@ The ranges are across Chrome 159, Firefox 162 and WebKit 27.2. So on this materi
 - **HE-AAC with implicit signalling.** The header of such a file gives the rate of its AAC core, half the rate the decoder puts out. The page would then ask for half the rate, and the browser would resample down to it. Explicit signalling is read correctly. I have no such file and have not tested either case.
 - **Video files.** The file picker accepts MP4, MOV and WebM, and the header reader finds the audio track. Whether a browser's `decodeAudioData` takes a file with a video track I have not tested.
 - **Channel order above stereo.** The page assumes what the server assumes: WAV order, taken from the channel count. A 5.1 WAV is tested. A 5.1 AAC or FLAC, where a browser may reorder channels, is not.
+- **A decoder that never answers.** WebKit on Linux, given a PNG, neither decoded it nor refused it. So a picture, a PDF, a zip or plain text is now refused before the decoder sees it, and any other decode is given 30 seconds plus 3 seconds per megabyte before the page stops waiting and says so.
 - **A damaged file.** Chrome and Firefox decode what they can of a broken FLAC and report success. Where a lossless header states the length, the page compares it with what came back: under half and it refuses, under 98% and it measures with a note. A damaged MP3 or AAC has no stated length to compare with.
 
 ## Formats
@@ -100,7 +103,7 @@ It depends on the browser. These are files I generated, run through the page.
 | Apple Lossless in M4A            | no                | no                 | yes                |
 | AIFF                             | no                | no                 | yes                |
 
-LINUX_TABLE
+In CI the same tests run on Ubuntu with Playwright's Chromium 161, Firefox 162 and WebKit 27.2. Chromium and Firefox decode the same six formats and refuse the same two. WebKit there decodes all eight, and it reads the test-side encoder's FLAC that WebKit on macOS will not.
 
 "WebKit" is the WebKit build that Playwright ships, not Safari. I have not run Safari, or any browser on Windows, Android or iOS.
 
@@ -122,7 +125,7 @@ The longest gap between animation frames while that ran was 141 ms in Chrome, 20
 
 The page refuses two things before it starts: a file larger than 1,536 MB, and one whose header says it will decode to more than 2,048 MB. That is 1 hour 41 minutes of stereo at 44.1 kHz, 46 minutes at 96 kHz. For MP3 the length is estimated from the first frame's bit rate, which is right for constant bit rate and rough for variable. For AAC, Vorbis and Opus the page cannot tell in advance and tries.
 
-With the second limit lifted, two and three hours of FLAC and MP3 measured correctly in all three engines on that machine, in 17 to 42 seconds, with memory rising 3 to 9 GB. So the limit is a guess at what an ordinary machine survives, not a wall I hit. I have not tried a machine with 8 GB of memory. I have not tried a real phone, and would expect a phone to give up well before an hour.
+With the second limit lifted, two and three hours of FLAC and MP3 measured correctly in all three engines on that machine, in 17 to 42 seconds, with memory rising 3 to 9 GB. So the limit is a guess at what an ordinary machine survives, not a wall I hit. CI measures the same hour on a GitHub-hosted Linux runner with 16 GB: 11 to 15 seconds in Chromium, 15 to 21 in Firefox, 11 to 16 in WebKit, though Chromium there went up to 0.66 seconds between frames. I have not tried a machine with 8 GB of memory. I have not tried a real phone, and would expect a phone to give up well before an hour.
 
 The MCP server streams and has none of this.
 
@@ -152,7 +155,16 @@ There are no fonts, images, analytics or third-party scripts. The clipboard is w
 
 `npm run build:web` prints this.
 
-WEIGHT_TABLE
+```
+index.html                     10.3 kB    3.7 kB gzipped
+dose.html                       6.4 kB    2.3 kB gzipped
+styles.9f573ca35c.css           8.9 kB    2.7 kB gzipped
+main.64fd21c426.js             38.7 kB   15.7 kB gzipped
+worker.f79609a1e4.js           11.9 kB    4.8 kB gzipped
+dose.3db198f5ae.js              4.6 kB    2.2 kB gzipped
+The loudness page: 69.8 kB, 27.0 kB gzipped, in four requests.
+The dose page: 19.8 kB, 7.2 kB gzipped, in three requests.
+```
 
 No framework. The only build dependency is esbuild.
 

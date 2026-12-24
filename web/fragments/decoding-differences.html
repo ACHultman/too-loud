@@ -30,16 +30,17 @@
       <tr>
         <th scope="row">MP3, AAC, Opus</th>
         <td>
-          Under 0.0002 LU and 0.0004 dB of true peak from ffmpeg 9.0.1. One exception: WebKit on a
-          22.05 kHz MP3, 0.009 LU.
+          Under 0.0002 LU and 0.0004 dB of true peak from ffmpeg, in Chrome and Firefox. WebKit
+          reads MP3 up to 0.009 LU low on macOS and 0.019 LU low on Linux, and on Linux reads Opus
+          true peak 0.32 dB low.
         </td>
       </tr>
       <tr>
         <th scope="row">Ogg Vorbis</th>
         <td>
-          Loudness within 0.001 LU. True peak 0.74 dB above ffmpeg's, in all three engines, which
-          agree with each other. One file, from ffmpeg's own Vorbis encoder; I have not found out
-          which side is right.
+          None, for a file made by libvorbis. For one made by ffmpeg's own Vorbis encoder, all three
+          engines read true peak 0.74 dB above ffmpeg 9.0.1 and agree with each other. I have not
+          found out why.
         </td>
       </tr>
       <tr>

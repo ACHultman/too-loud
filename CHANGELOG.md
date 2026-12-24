@@ -28,7 +28,8 @@ A web page. The server's tools, inputs and outputs are unchanged.
 - The page in Safari itself, or in any browser on Windows, Android or iOS. The tests run Playwright's builds of three engines on Linux in CI, and I ran them on macOS, plus Google Chrome.
 - The page on a machine with little memory, or on a real phone. An hour of stereo audio needed 2 to 7 GB on my machine, depending on the browser.
 - The page with a screen reader. axe-core finds nothing; that is not the same.
-- Ogg Vorbis true peak. All three browsers read one test file 0.74 dB higher than ffmpeg 9.0.1 does, and agree with each other. I do not know which is right.
+- Why one Ogg Vorbis file, from ffmpeg's built-in encoder, reads 0.74 dB higher in true peak in all three browsers than in ffmpeg 9.0.1. A libvorbis file agrees to a millionth of a dB.
+- Which decoder is right about Opus on Linux, where WebKit reads true peak 0.32 dB below ffmpeg.
 - HE-AAC, audio in video files, and 5.1 in anything but WAV, through the page.
 
 ## [0.1.1] - 2026-12-24

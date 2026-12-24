@@ -131,19 +131,21 @@ Only the decoding differs. The server reads WAV, AIFF and FLAC itself and gives 
 
 What that came to on a 20-second test master, page against server, on macOS:
 
-| File                                       | Difference from the server                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ |
-| WAV, 24-bit and 32-bit float, to 96 kHz    | None to twelve decimal places, in all three engines                                  |
-| WAV and FLAC, 16-bit                       | None in WebKit. 0.0003 dB and 0.0001 LU high in Chrome; in Firefox for WAV only      |
-| MP3, AAC, Opus (server side: ffmpeg 9.0.1) | Under 0.0002 LU and 0.0004 dB of true peak. WebKit on a 22.05 kHz MP3: 0.009 LU      |
-| Ogg Vorbis                                 | Loudness within 0.001 LU. True peak 0.74 dB above ffmpeg's, in all three. Unresolved |
-| Resampled by the browser (the fallback)    | Up to 0.05 LU, 0.06 dB of true peak, 0.12 dB of sample peak                          |
+| File                                    | Difference from the server                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| WAV, 24-bit and 32-bit float, to 96 kHz | None to twelve decimal places, in all three engines                             |
+| WAV and FLAC, 16-bit                    | None in WebKit. 0.0003 dB and 0.0001 LU high in Chrome; in Firefox for WAV only |
+| MP3, AAC, Opus (server side: ffmpeg)    | Under 0.0002 LU and 0.0004 dB of true peak, with the WebKit exceptions below    |
+| Ogg Vorbis                              | None from libvorbis. A file from ffmpeg's own encoder: true peak 0.74 dB high   |
+| Resampled by the browser (the fallback) | Up to 0.05 LU, 0.06 dB of true peak, 0.12 dB of sample peak                     |
 
-What a browser will decode is up to the browser. Chrome 159, Firefox 162 and Playwright's WebKit 27.2, all on macOS, read WAV, MP3, FLAC, AAC, Ogg Vorbis and Opus. Only WebKit read Apple Lossless and AIFF. LINUX_SENTENCE I have not run Safari itself, or anything on Windows, Android or iOS. A file the browser refuses gets an error, not a number.
+WebKit is the exception. Its MP3 loudness came out up to 0.009 LU low on macOS and 0.019 LU low on Linux, and on Linux it read an Opus file's true peak 0.32 dB below ffmpeg's. The Vorbis row is one file I cannot explain: all three browsers agree with each other and not with ffmpeg 9.0.1.
 
-A browser decodes a whole file into memory, at four bytes a sample. An hour of stereo at 44.1 kHz took 7 to 19 seconds and 2 to 7 GB of memory on a 48 GB Apple M5 Pro, depending on the browser. The page stops at a 1,536 MB file or 2,048 MB of decoded audio, which is 1 hour 41 minutes of stereo at 44.1 kHz. That limit is a guess at what an ordinary machine survives: I have not tried one with 8 GB, or a real phone. The server streams and has no such limit.
+What a browser will decode is up to the browser. Chrome 159, Firefox 162 and Playwright's WebKit 27.2, all on macOS, read WAV, MP3, FLAC, AAC, Ogg Vorbis and Opus. Only WebKit read Apple Lossless and AIFF. In CI on Linux, Playwright's Chromium and Firefox did the same, and its WebKit read all eight. I have not run Safari itself, or anything on Windows, Android or iOS. A file the browser refuses gets an error, not a number.
 
-The page weighs WEIGHT_SENTENCE There is no framework, no font, no image and no third-party script. Its Content-Security-Policy has `connect-src 'none'`, so the browser itself refuses any connection the page might try to open. A test records every request in each browser: four when the page loads, none after. axe-core finds no WCAG A or AA violation in either colour scheme, at desktop or phone size, in any of the three engines. I have not tested it with a screen reader.
+A browser decodes a whole file into memory, at four bytes a sample. An hour of stereo at 44.1 kHz took 7 to 19 seconds and 2 to 7 GB of memory on a 48 GB Apple M5 Pro, depending on the browser, and 11 to 21 seconds on a 16 GB CI runner. The page stops at a 1,536 MB file or 2,048 MB of decoded audio, which is 1 hour 41 minutes of stereo at 44.1 kHz. That limit is a guess at what an ordinary machine survives: I have not tried one with 8 GB, or a real phone. The server streams and has no such limit.
+
+The page weighs about 70 kB, 27 kB gzipped, in four requests. There is no framework, no font, no image and no third-party script. Its Content-Security-Policy has `connect-src 'none'`, so the browser itself refuses any connection the page might try to open. A test records every request in each browser: four when the page loads, none after. axe-core finds no WCAG A or AA violation in either colour scheme, at desktop or phone size, in any of the three engines. I have not tested it with a screen reader.
 
 It has no "precise" true-peak mode and takes no playback calibration, so it never estimates sound pressure. [docs/web.md](docs/web.md) has the full tables, the method, and the list of what is not handled.
 
