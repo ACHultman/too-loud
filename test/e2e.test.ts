@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
@@ -105,10 +105,19 @@ test('exposure tools answer, and the log lands in the configured directory', asy
   assert.ok(out.log_file.startsWith(path.join(dir, 'data')));
 });
 
-test('--version and --help print and exit without starting the server', () => {
-  const version = spawnSync(process.execPath, [entry, '--version'], { encoding: 'utf8' });
-  assert.equal(version.status, 0);
-  assert.equal(version.stdout.trim(), '0.1.0');
+test('--version prints the version in package.json; --help prints and exits too', () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8'),
+  ) as { version: string };
+  assert.match(manifest.version, /^\d+\.\d+\.\d+/);
+  for (const flag of ['--version', '-v']) {
+    const version = spawnSync(process.execPath, [entry, flag], { encoding: 'utf8' });
+    assert.equal(version.status, 0);
+    assert.equal(version.stdout, `${manifest.version}\n`);
+    assert.equal(version.stderr, '');
+  }
+  // The MCP handshake reports the same number.
+  assert.equal(client.getServerVersion()?.version, manifest.version);
   const help = spawnSync(process.execPath, [entry, '--help'], { encoding: 'utf8' });
   assert.match(help.stdout, /TOO_LOUD_ALLOWED_DIRS/);
 });

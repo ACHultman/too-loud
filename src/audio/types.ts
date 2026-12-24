@@ -8,6 +8,16 @@ export class UserError extends Error {
   }
 }
 
+/**
+ * The container is one this server reads, but the audio inside is a codec it
+ * does not decode. The opener hands these to ffmpeg when ffmpeg is there.
+ */
+export class UnsupportedCodecError extends UserError {
+  constructor(message: string) {
+    super('unsupported_format', message);
+  }
+}
+
 export interface AudioFormat {
   /** Container the audio was found in, e.g. "wav", "aiff", "flac", "mp3 (via ffmpeg)". */
   container: string;

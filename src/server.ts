@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { type AnalyzeLimits, type FileMeasurement, measureFile } from './analyze.ts';
@@ -27,7 +28,12 @@ import {
 import { CHECKED, type Outcome, outcomes, TARGETS } from './targets.ts';
 
 export const SERVER_NAME = 'too-loud';
-export const SERVER_VERSION = '0.1.0';
+/** Read from package.json, one directory up from both src/ and dist/, so there is one place to bump. */
+export const SERVER_VERSION = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  }
+).version;
 
 export interface ServerConfig {
   open: OpenOptions;
@@ -35,6 +41,8 @@ export interface ServerConfig {
   dataDir: string;
   /** Injected so tests can pin the date. */
   now?: () => Date;
+  /** Injected so tests can watch a measurement being cancelled. */
+  measure?: typeof measureFile;
 }
 
 const NOT_MEDICAL =
@@ -233,6 +241,7 @@ function ceilingNotes(levels: readonly number[]): string[] {
 
 export function createServer(config: ServerConfig): McpServer {
   const now = config.now ?? ((): Date => new Date());
+  const measure = config.measure ?? measureFile;
   const log = new DoseLog(config.dataDir);
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -255,6 +264,15 @@ export function createServer(config: ServerConfig): McpServer {
         path: z.string().min(1).max(4096).describe('Absolute path to a local audio file.'),
         targets: targetIds,
         calibration: calibrationInput.optional(),
+        true_peak: z
+          .enum(['bs1770', 'precise'])
+          .default('bs1770')
+          .describe(
+            'Which interpolator estimates true peak. "bs1770" is the filter printed in ' +
+              'BS.1770-5 Annex 2 and the one to quote against a spec. "precise" is a longer ' +
+              'filter at twice the oversampling: closer to the real peak, slower, and not ' +
+              'the standard\u2019s. Use it when a file sits within a few tenths of a dB of a limit.',
+          ),
       }),
       outputSchema: z.object({
         file: z.object({
@@ -275,6 +293,12 @@ export function createServer(config: ServerConfig): McpServer {
           max_short_term_lufs: z.number().nullable(),
           max_momentary_lufs: z.number().nullable(),
           true_peak_dbtp: z.number().nullable(),
+          true_peak_method: z
+            .enum(['bs1770', 'precise'])
+            .describe(
+              'The interpolator behind true_peak_dbtp: BS.1770-5 Annex 2, or the alternative.',
+            ),
+          true_peak_oversampling: z.number().describe('Oversampling factor the estimate used.'),
           sample_peak_dbfs: z.number().nullable(),
           peak_to_loudness_ratio_lu: z.number().nullable(),
         }),
@@ -307,7 +331,7 @@ export function createServer(config: ServerConfig): McpServer {
         openWorldHint: false,
       },
     },
-    async ({ path, targets, calibration }, ctx) => {
+    async ({ path, targets, calibration, true_peak }, ctx) => {
       try {
         const unknown = (targets ?? []).filter((id) => !TARGETS.some((t) => t.id === id));
         if (unknown.length > 0) {
@@ -318,7 +342,9 @@ export function createServer(config: ServerConfig): McpServer {
         }
         // Resolve the calibration first: a bad one should fail before the decode, not after.
         const resolved = calibration ? resolveCalibration(calibration) : null;
-        const measured = await measureFile(path, config.open, config.limits, ctx.mcpReq.signal);
+        const measured = await measure(path, config.open, config.limits, ctx.mcpReq.signal, {
+          truePeakMode: true_peak,
+        });
         return measurementResult(measured, targets, resolved);
       } catch (error) {
         return failure(error);
@@ -336,7 +362,9 @@ export function createServer(config: ServerConfig): McpServer {
         'Given an integrated loudness (and optionally a true peak) you already have, report ' +
         'what each streaming platform or broadcast spec would do with it: gain applied, ' +
         'resulting level, tolerance and true-peak verdicts. Each entry quotes its publisher ' +
-        'and links the source; platforms that publish no figure are listed as such.',
+        'and links the source; platforms that publish no figure are listed as such. Use when ' +
+        'there is a LUFS figure but no file to measure. For a file, call measure_loudness, ' +
+        'which includes this comparison.',
       inputSchema: z.object({
         integrated_lufs: z.number().min(-70).max(5).describe('Integrated loudness, LUFS.'),
         true_peak_dbtp: z.number().min(-70).max(12).optional().describe('Maximum true peak, dBTP.'),
@@ -462,9 +490,18 @@ export function createServer(config: ServerConfig): McpServer {
         'Add up a session described as segments of level (dBA) and duration. Returns the ' +
         'NIOSH daily dose, the OSHA daily dose for the same exposure with the reason they ' +
         'differ, the equivalent 8-hour level under each, the share of the WHO-ITU weekly ' +
-        'allowance, and optionally how long is left today at a given level.',
+        'allowance, and optionally how long is left today at a given level. Use when the ' +
+        'user describes an exposure and wants it worked out. It reads and writes nothing: ' +
+        'to add a session to the running log, use log_exposure.',
       inputSchema: z.object({
-        segments: z.array(segmentIn).min(1).max(200),
+        segments: z
+          .array(segmentIn)
+          .min(1)
+          .max(200)
+          .describe(
+            'The exposure, as one entry per stretch of steady level, e.g. ' +
+              '[{"level_dba": 97, "minutes": 60, "label": "rehearsal"}]. Order does not matter.',
+          ),
         then_level_dba: levelDba
           .optional()
           .describe('If given, also report how long is left today at this level.'),
@@ -591,7 +628,9 @@ export function createServer(config: ServerConfig): McpServer {
       title: 'Log a listening session',
       description:
         'Append a period of listening (level in dBA, duration) to the local dose log, and ' +
-        'return today\u2019s running total. The log is one JSON file on this machine.',
+        'return today\u2019s running total. The log is one JSON file on this machine. Use ' +
+        'when the user wants a session remembered towards today\u2019s total. Do not use it ' +
+        'for a what-if: noise_dose answers those without writing anything.',
       inputSchema: z.object({
         level_dba: levelDba,
         minutes,
@@ -638,7 +677,8 @@ export function createServer(config: ServerConfig): McpServer {
       description:
         'Read the local dose log: today\u2019s entries, NIOSH and OSHA dose so far, the share ' +
         'of the WHO-ITU weekly allowance used over the last 7 days, and optionally the time ' +
-        'left today at a given level.',
+        'left today at a given level. Use when the user asks how much exposure they have ' +
+        'had today or this week. It knows only what log_exposure has recorded.',
       inputSchema: z.object({
         then_level_dba: levelDba
           .optional()
@@ -669,7 +709,9 @@ export function createServer(config: ServerConfig): McpServer {
     'clear_dose_log',
     {
       title: 'Clear the dose log',
-      description: 'Delete entries from the local dose log: today\u2019s, or all of them.',
+      description:
+        'Delete entries from the local dose log: today\u2019s, or all of them. Use only when ' +
+        'the user asks for their log to be cleared. The entries are gone for good.',
       inputSchema: z.object({
         scope: z.enum(['today', 'all']).describe('Which entries to delete.'),
       }),
@@ -899,9 +941,10 @@ function measurementResult(
   }
 
   const peakOversampling =
-    m.truePeakOversampling === 1
+    (m.truePeakOversampling === 1
       ? 'sample peak; no oversampling at this rate'
-      : `${m.truePeakOversampling}x oversampled`;
+      : `${m.truePeakOversampling}x oversampled`) +
+    (m.truePeakMode === 'precise' ? '; "precise" filter, not the one in BS.1770 Annex 2' : '');
   const text = [
     measured.path,
     `  ${format.container}, ${format.encoding}, ${format.sampleRate} Hz, ${m.channelLayout}, ${clock(m.durationSeconds)}`,
@@ -940,6 +983,8 @@ function measurementResult(
         max_short_term_lufs: roundOrNull(m.maxShortTerm),
         max_momentary_lufs: roundOrNull(m.maxMomentary),
         true_peak_dbtp: roundOrNull(m.truePeak),
+        true_peak_method: m.truePeakMode,
+        true_peak_oversampling: m.truePeakOversampling,
         sample_peak_dbfs: roundOrNull(m.samplePeak),
         peak_to_loudness_ratio_lu: roundOrNull(plr),
       },

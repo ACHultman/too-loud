@@ -5,7 +5,9 @@
  * The same table drives the test suite and `npm run conformance`, which
  * prints the results quoted in the README.
  */
-import { Analyzer } from '../src/analyze.ts';
+import { readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { Analyzer, measureFile } from '../src/analyze.ts';
 import { energyToLufs, LoudnessMeter } from '../src/dsp/loudness.ts';
 import {
   interSampleBurst,
@@ -305,15 +307,82 @@ function* lufs(energies: Float64Array): Generator<number> {
 }
 
 /**
- * Cases that need EBU's two "authentic programme" recordings. Those are not
- * synthesisable and not mine to redistribute, so they are listed, not run.
+ * The cases that need the EBU's two "authentic programme" recordings. Those
+ * cannot be synthesised and the EBU's terms forbid redistributing them, so
+ * they are not in this repository and these cases are opt-in: download the
+ * EBU loudness test set yourself, unpack it, and point TOO_LOUD_EBU_DIR at the
+ * directory. See the README for the terms and the link.
+ *
+ * The file names are matched loosely ("3341-7", or "3341-2011-8" as some
+ * editions of the set have it) because I have not been able to download the
+ * set to check them.
  */
-export const NOT_RUN = [
-  { doc: 'Tech 3341', id: '7', why: 'authentic programme 1 (recording, not redistributable)' },
-  { doc: 'Tech 3341', id: '8', why: 'authentic programme 2 (recording, not redistributable)' },
-  { doc: 'Tech 3342', id: '5', why: 'authentic programme 1 (recording, not redistributable)' },
-  { doc: 'Tech 3342', id: '6', why: 'authentic programme 2 (recording, not redistributable)' },
-] as const;
+export const AUTHENTIC = [
+  {
+    doc: 'Tech 3341',
+    id: '7',
+    file: /3341-(\d{4}-)?7[_-]/,
+    signal: 'authentic programme 1, stereo, narrow loudness range',
+    quantity: 'I',
+    expected: -23.0,
+    tolerance: [LU, LU],
+    unit: 'LUFS',
+  },
+  {
+    doc: 'Tech 3341',
+    id: '8',
+    file: /3341-(\d{4}-)?8[_-]/,
+    signal: 'authentic programme 2, stereo, wide loudness range',
+    quantity: 'I',
+    expected: -23.0,
+    tolerance: [LU, LU],
+    unit: 'LUFS',
+  },
+  {
+    doc: 'Tech 3342',
+    id: '5',
+    file: /3341-(\d{4}-)?7[_-]/,
+    signal: 'authentic programme 1, stereo, narrow loudness range',
+    quantity: 'LRA',
+    expected: 5,
+    tolerance: [1, 1],
+    unit: 'LU',
+  },
+  {
+    doc: 'Tech 3342',
+    id: '6',
+    file: /3341-(\d{4}-)?8[_-]/,
+    signal: 'authentic programme 2, stereo, wide loudness range',
+    quantity: 'LRA',
+    expected: 15,
+    tolerance: [1, 1],
+    unit: 'LU',
+  },
+] as const satisfies readonly (Omit<CaseResult, 'measured'> & { file: RegExp })[];
+
+/** The directory holding the unpacked EBU test set, if the user has supplied one. */
+export function ebuDirectory(env: NodeJS.ProcessEnv = process.env): string | null {
+  const dir = env.TOO_LOUD_EBU_DIR?.trim();
+  return dir === undefined || dir === '' ? null : dir;
+}
+
+/** Measure the authentic-programme cases from the files under `dir`. */
+export async function runAuthentic(dir: string): Promise<CaseResult[]> {
+  const names = (await readdir(dir, { recursive: true })).filter((name) => /\.wav$/i.test(name));
+  const open = { maxBytes: 1024 ** 3, allowedDirs: [], env: { TOO_LOUD_FFMPEG: 'off' } };
+  const limits = { timeoutMs: 300_000, maxHours: 1 };
+  const results: CaseResult[] = [];
+  for (const { file, ...rest } of AUTHENTIC) {
+    const name = names.find((candidate) => file.test(path.basename(candidate)));
+    if (name === undefined) {
+      throw new Error(`No file matching ${String(file)} under ${dir} for ${rest.doc} #${rest.id}.`);
+    }
+    const { measurement } = await measureFile(path.join(dir, name), open, limits);
+    const value = rest.quantity === 'I' ? measurement.integrated : measurement.loudnessRange;
+    results.push({ ...rest, tolerance: [...rest.tolerance], measured: [required(value)] });
+  }
+  return results;
+}
 
 export function runAll(): CaseResult[] {
   return CASES.flatMap((run) => run());

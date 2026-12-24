@@ -1,5 +1,7 @@
 # too-loud
 
+[![CI](https://github.com/ACHultman/too-loud/actions/workflows/ci.yml/badge.svg)](https://github.com/ACHultman/too-loud/actions/workflows/ci.yml)
+
 An MCP server that answers two questions about audio: how loud is this file, and what does a given level do to my ears over a given time.
 
 The first is a measurement. It reads a file and reports integrated loudness, loudness range, short-term and momentary maxima and true peak, per ITU-R BS.1770-5 and EBU R 128, then says what the streaming services will do with it, where they have said.
@@ -9,6 +11,37 @@ The second is arithmetic. Give it a level in dBA and a duration and it works out
 It keeps the two apart. A file's LUFS is a digital level. It is not sound pressure at an ear, and the server will not pretend it is unless you tell it how your playback chain is calibrated.
 
 It runs locally over stdio. No network, no telemetry.
+
+## Install
+
+Node 22.18 or later. Nothing is on npm; `npx` installs from GitHub and builds on install.
+
+Claude Code:
+
+```sh
+claude mcp add too-loud -- npx -y github:ACHultman/too-loud#v0.1.0
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "too-loud": {
+      "command": "npx",
+      "args": ["-y", "github:ACHultman/too-loud#v0.1.0"]
+    }
+  }
+}
+```
+
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud#v0.1.0`, or clone, `npm install`, and run `node dist/index.js`.
+
+Pin the tag, as above, so an update is something you choose. Use the tag and not a full 40-character commit SHA: npm 10 fails on those with "GitFetcher requires an Arborist constructor to pack a tarball". A ref name or a 12-character short SHA works on npm 10.9, 11.17 and 12.2, which are the three I tried.
+
+npm 12 refuses git packages unless told otherwise. There, add `--allow-git=root` after `-y`. That permits the package you named and not git dependencies further down.
+
+[Settings](#settings) are environment variables, all optional. [SECURITY.md](SECURITY.md) says what the server will and will not open.
 
 ## A session
 
@@ -83,7 +116,7 @@ This is arithmetic from published exposure limits, not a medical device and not 
 
 | Tool               | What it does                                                                                      |
 | ------------------ | ------------------------------------------------------------------------------------------------- |
-| `measure_loudness` | Measures a local audio file. Optional `targets` and `calibration`.                                |
+| `measure_loudness` | Measures a local audio file. Optional `targets`, `calibration` and `true_peak`.                   |
 | `compare_targets`  | Same target comparison, from numbers you already have.                                            |
 | `listening_time`   | Permitted time at a level under NIOSH, OSHA and WHO-ITU.                                          |
 | `noise_dose`       | Dose and 8-hour TWA for a list of level and duration segments, and time left at a level you name. |
@@ -93,34 +126,7 @@ This is arithmetic from published exposure limits, not a medical device and not 
 
 Every tool has an input schema and an output schema, returns `structuredContent` alongside readable text, and reports expected failures (no such file, not audio, too large, timed out, bad calibration) as `isError` results with a short code.
 
-## Install
-
-Node 22.18 or later. Nothing is published to npm; install from GitHub, which builds on install.
-
-Claude Code:
-
-```sh
-claude mcp add too-loud -- npx -y github:ACHultman/too-loud
-```
-
-Claude Desktop, in `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "too-loud": {
-      "command": "npx",
-      "args": ["-y", "github:ACHultman/too-loud"]
-    }
-  }
-}
-```
-
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud`, or clone, `npm install`, and run `node dist/index.js`.
-
-npm 12 refuses git dependencies unless told otherwise. There, add `--allow-git=all` after `-y`.
-
-### Settings
+## Settings
 
 All optional, all environment variables.
 
@@ -132,9 +138,9 @@ All optional, all environment variables.
 | `TOO_LOUD_FFMPEG`       | Path to ffmpeg, or `off`.                              | `ffmpeg` on the PATH, if any |
 | `TOO_LOUD_DATA_DIR`     | Where the dose log lives.                              | `~/.too-loud`                |
 
-WAV (including RF64 and float), AIFF and FLAC are decoded natively. Other formats go through ffmpeg if you have it, restricted to local files and a short list of audio formats so a playlist or a URL in disguise is refused. Without ffmpeg, an MP3 gets an honest "unsupported format".
+WAV (PCM and float, RF64 and BW64), AIFF, AIFF-C and FLAC (up to 32 bits) are decoded natively, in a stream, so memory does not grow with the length of the file. Other formats, and compressed audio inside a WAV or AIFF-C wrapper, go through ffmpeg if you have it, restricted to local files and a short list of audio formats so a playlist or a URL in disguise is refused. Without ffmpeg, an MP3 gets an honest "unsupported format".
 
-Paths must be absolute (or start with `~/`). Symlinks are resolved before the allowed-directory check, and only regular files are opened.
+Paths must be absolute, or start with `~/`, or be a `file://` URI for this machine. Any other URL is refused, and so are network (UNC) and device paths on Windows. Symlinks are resolved before the allowed-directory check, and only regular files are opened.
 
 ## LUFS, dB SPL, dBA, dose
 
@@ -175,19 +181,59 @@ The test is the EBU's own: Tech 3341 (meter conformance) and Tech 3342 (loudness
 | 3341 #20 to #23    | one inter-sample peak, four sampling offsets | 0.0 dBTP                     | -0.13, -0.09, -0.21, -0.09 | +0.2 / -0.4 dB |
 | 3342 #1 to #4      | level steps                                  | LRA = 10, 5, 20, 15 LU       | 10.00, 5.00, 20.00, 15.00  | ±1 LU          |
 
-29 checks, 29 pass.
+29 checks, 29 pass. The true-peak rows are the default meter.
 
-**Not run:** Tech 3341 #7 and #8 and Tech 3342 #5 and #6. Those are real programme recordings distributed by the EBU, which I can't regenerate in code and won't commit. Until someone runs them, the claim is "passes every synthetic case", not "EBU Mode compliant".
+**Not run:** Tech 3341 #7 and #8 and Tech 3342 #5 and #6. Those four use two real programme recordings from the [EBU loudness test set](https://tech.ebu.ch/publications/ebu_loudness_test_set). I can't regenerate them in code. The EBU's terms of use (July 2019) allow them for assessing audio equipment in internal research and development, and say "You may not copy, modify, merge, publish, distribute, sublicense, and/or sell copies", so they are not in this repository and no script here fetches them. I also could not get them: the EBU's site answered my downloads with a 403. Until someone runs them, the claim is "passes every synthetic case", not "EBU Mode compliant".
 
-Case 17 reads 0.3 dB low. That is the interpolation filter in BS.1770 Annex 2 being what it is (its stopband is about 40 dB down) and it is inside the tolerance, which is lopsided for this reason. A meter with a longer filter will read true peaks a few tenths higher than this one. ffmpeg's does, by 0.15 to 0.3 dB on my test material.
+To run them yourself: download the test set from the EBU under its terms, unpack it, and set `TOO_LOUD_EBU_DIR` to the directory. `npm test` and `npm run conformance` then measure the four cases against -23.0 LUFS ±0.1 and LRA 5 and 15 LU ±1. That code path is tested with stand-in files only. If you run it, I would like to hear the numbers.
 
-Other checks in the suite:
+Case 17 reads 0.3 dB low. That is the interpolation filter in BS.1770 Annex 2 being what it is: twelve taps per phase, a stopband about 40 dB down. It is inside the tolerance, which is lopsided for this reason.
+
+### True peak
+
+The default true-peak meter is the one printed in BS.1770-5 Annex 2, because a figure quoted against a spec should come from the meter the spec describes. It is a short filter. On my test signals it reads between 0.30 dB under and 0.17 dB over the real peak of a sine, depending on frequency and phase, and about 1 dB under on full-scale white noise.
+
+`"true_peak": "precise"` asks for a different interpolator: 8x oversampling through a 48-tap-per-phase windowed sinc. It reads every signal with a known answer within 0.01 dB. It is not the standard's meter, the output says so, and it is slower. Use it when a file is within a few tenths of a limit.
+
+| Signal                              | Real peak       | Annex 2 (default) | `precise` | ffmpeg `ebur128` |
+| ----------------------------------- | --------------- | ----------------- | --------- | ---------------- |
+| Tech 3341 #17, fs/6 sine at 0.5     | -6.02           | -6.32             | -6.02     | -6.0             |
+| Tech 3341 #22, inter-sample burst   | -0.13           | -0.21             | -0.13     | -0.1             |
+| 19 kHz sine at 0 dBFS, 48 kHz       | 0.00            | +0.17             | 0.00      | 0.0              |
+| Clipped synthetic master, 44.1 kHz  | -0.23 (64x FFT) | -0.40             | -0.19     | -0.3             |
+| White noise at full scale, 48 kHz   | +5.64 (64x FFT) | +4.66             | +5.60     | +5.3             |
+| That master after AAC at 128 kbit/s | +1.23 (64x FFT) | +1.11             | +1.22     | +1.2             |
+
+All dBTP. Where there is no analytic answer the reference is a 64x FFT interpolation, which is my best estimate and not ground truth; `precise` reads 0.04 dB over it on the clipped master. The full table, the method and the reasoning are in [docs/true-peak.md](docs/true-peak.md), and `npm run truepeak-study` reproduces it.
+
+### Other checks
 
 - Against ffmpeg's `ebur128` filter where ffmpeg is installed: integrated loudness within 0.1 LU on an MP3 decoded by both. On synthesised programme at 22.05, 44.1, 48 and 96 kHz, a manual comparison agreed to ffmpeg's printed precision for integrated loudness and range.
-- The native FLAC decoder against the MD5 of the original audio that every FLAC file carries, over fixtures covering fixed and LPC prediction, stereo decorrelation, wasted bits, 16 and 24 bit, 5.1, and block sizes at the edges of the header's table. The fixtures are synthesised tones and noise.
+- The native FLAC decoder against ffmpeg's, sample for sample, on files written by a test-side encoder to hit the corners of RFC 9639: variable block sizes, every stereo mode, escaped and 5-bit Rice partitions, wasted bits, 8 to 32 bits. Outside the suite, a one-off comparison of WAV, AIFF, AIFF-C and RF64 files written by ffmpeg, at 8 to 32 bits and float, found no differing sample.
+- The native FLAC decoder against the MD5 of the original audio that a FLAC file carries, over fixtures covering fixed and LPC prediction, stereo decorrelation, wasted bits, 16, 24 and 32 bit, 5.1, and block sizes at the edges of the header's table. The fixtures are synthesised tones and noise. Each frame's CRC-16 is checked as well, so a file with no MD5 is still verified.
 - Exposure maths against the tables the standards print: NIOSH Table 1-1, OSHA Table G-16a and the Appendix A dose-to-TWA table, and the H.870 weekly allowance. Two rows are exempted as misprints in the NIOSH document and the tests say which: Table 1-1 gives 18 min 59 s at 99 dBA where its own formula gives 18 min 54 s, and Table 1-2 gives a TWA of 102.0 for a 50,000% dose where the formula gives 112.0.
 - Properties, on generated inputs: X dB of gain moves every loudness figure by X LU and leaves range alone; block size and channel order don't change the result; +3 dB halves NIOSH time and +5 dB halves OSHA time; dose is additive.
-- Every tool through an in-memory MCP client, and the built server over real stdio.
+- Every tool through an in-memory MCP client, and the built server over real stdio. Cancelling a request stops the decode.
+- [mcp-pedant](https://github.com/ACHultman/mcp-pedant), my MCP server reviewer, audits the built server in CI. Any finding it rates low or higher fails the build.
+
+## Speed
+
+One hour of 16-bit 48 kHz audio, best of three runs, ffmpeg not involved. Apple M5 Pro, Node 24.19.0, macOS. "Before" is the code as first pushed (commit `c889ec8`); "after" is 0.1.0. `npm run bench` prints the "after" columns on your machine.
+
+| Signal                           | Format | File    | Before  | After   | After, times real time |
+| -------------------------------- | ------ | ------- | ------- | ------- | ---------------------- |
+| stereo programme                 | WAV    | 659 MB  | 7.75 s  | 4.53 s  | 795x                   |
+| stereo programme                 | FLAC   | 462 MB  | 19.75 s | 12.75 s | 282x                   |
+| 5.1 programme                    | WAV    | 1978 MB | 22.15 s | 12.04 s | 299x                   |
+| 5.1 programme                    | FLAC   | 1387 MB | refused | 36.16 s | 100x                   |
+| stereo white noise at full scale | WAV    | 659 MB  | 33.10 s | 15.19 s | 237x                   |
+| stereo white noise at full scale | FLAC   | 671 MB  | 41.90 s | 23.09 s | 156x                   |
+
+The first version read a whole FLAC into memory and refused anything over 1 GiB. It now streams: measuring the one-hour stereo FLAC peaked at 104 MiB of resident memory, down from 560 MiB.
+
+Full-scale noise is the worst case, because the true-peak meter skips stretches that cannot beat the peak it already has and noise gives it none to skip. The machine was not otherwise idle during these runs, so take the figures as rough.
+
+The time went on three loops: reading PCM samples through a general-purpose reader, decoding FLAC residuals one bit-reader call at a time, and running each filter section in its own pass. Each now has a specialised loop, and a test that compares it bit for bit with the plain version. The measurements of all six files are identical to the last digit before and after.
 
 ## Delivery targets
 
@@ -211,9 +257,10 @@ Where there is no published figure the tool says so and computes nothing. These 
 
 - Sample rates from 16 kHz to 768 kHz. Below 16 kHz the re-derived K-weighting drifts (0.2 dB at 8 kHz), so the server refuses instead of being slightly wrong.
 - Channel layout is assumed from the channel count: mono, stereo, and 5.0, 5.1 and 7.1 in WAV order, with the surround weighting and LFE exclusion from BS.1770. Anything else is treated as unweighted channels and the result says so. Channel masks in the file are not read, and layouts with height channels are not recognised.
-- True peak uses the BS.1770 Annex 2 filter: 4x below 88.2 kHz, 2x below 176.4 kHz, none above. See case 17.
+- True peak by default uses the BS.1770 Annex 2 filter: 4x below 88.2 kHz, 2x below 176.4 kHz, none above. See [True peak](#true-peak).
 - Loudness range on anything under a minute is reported with a note; EBU R 128 advises against relying on it there.
-- Native FLAC is up to 24 bits and 1 GiB. Longer or deeper files go to ffmpeg.
+- Native FLAC reads any length and the bit depths RFC 9639 allows, 4 to 32; the tests cover 8, 16, 20, 24 and 32. A file whose frames fail their CRC or whose audio fails its MD5 is refused as corrupt, not measured.
+- A WAV or FLAC that ends early is measured as far as it goes, with a note.
 - The dBA estimate assumes a flat headphone and applies no diffuse-field correction, which H.870 asks for. H.870 itself says the uncertainty of device-based dose estimates can be large. Treat the figure as "roughly this", and treat a measured calibration as much better than a datasheet sensitivity.
 - The A-weighting curve is built from the constants in IEC 61672-1 as they are widely reproduced. I have not read the standard itself, which is paywalled. The digital filter is within 0.5 dB of that curve up to 20 kHz.
 - The exposure limits were written for workplace noise over a working life. Applying them to music is common practice and still an extrapolation.
@@ -236,13 +283,20 @@ Not goals: a limiter, a normaliser, batch processing, a GUI, anything real-time.
 
 ```sh
 npm install
-npm test             # builds, then runs everything
-npm run conformance  # the EBU table
-npm run demo         # the session above
+npm test                 # builds, then runs everything
+npm run conformance      # the EBU table
+npm run truepeak-study   # the true-peak table (wants ffmpeg)
+npm run bench            # the speed table; writes about 6 GB to the temp directory
+npm run demo             # the session above
+npm run mcpb             # an MCP Bundle in build/
 npm run lint && npm run typecheck
 ```
 
-TypeScript, strict, no build step for tests (Node runs the sources directly). Two runtime dependencies: the MCP SDK and zod.
+TypeScript, strict, no build step for tests (Node runs the sources directly). Two runtime dependencies: the MCP SDK and zod. [CONTRIBUTING.md](CONTRIBUTING.md) has the house rules and [CHANGELOG.md](CHANGELOG.md) the history.
+
+### MCP Registry
+
+Not listed yet. The [MCP Registry](https://modelcontextprotocol.io/registry) holds metadata that points at a package somewhere else, and for a project that is not on npm it accepts an MCP Bundle attached to a GitHub release. So the pieces are here: `manifest.json`, `server.json`, and `npm run mcpb`, which builds `build/too-loud-0.1.0.mcpb` and a copy of `server.json` with the bundle's SHA-256 in it. `server.json` validates against the registry's schema and the manifest against the MCPB tool's. The bundle unpacks and the server in it runs. I have not installed it in Claude Desktop, and nothing has been published.
 
 ## Licence
 

@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { measureFile } from '../src/analyze.ts';
-import { openOptionsFromEnv, resolveAudioPath } from '../src/audio/open.ts';
+import { pathToFileURL } from 'node:url';
+import { localPath, openOptionsFromEnv, resolveAudioPath } from '../src/audio/open.ts';
 import { UserError } from '../src/audio/types.ts';
+import { encodeFlac } from './flac-writer.ts';
 import { LIMITS, OPEN, scratchDir } from './helpers.ts';
 import { encodeWav, tones } from './signals.ts';
 
@@ -47,13 +49,80 @@ test('relative paths are refused: there is no telling what they are relative to'
 test('URLs and network paths are refused', async () => {
   for (const input of [
     'https://example.com/a.wav',
-    'file:///etc/passwd',
+    'file://server/share/a.wav',
+    'file:relative.wav',
     'concat:/a.wav|/b.wav',
     '//server/share/a.wav',
     '\\\\server\\share\\a.wav',
   ]) {
     assert.equal(await code(resolveAudioPath(input, OPEN)), 'bad_path', input);
   }
+});
+
+test('a file: URI for a local file is read as the path it names', async () => {
+  const uri = pathToFileURL(track).href;
+  assert.ok(uri.startsWith('file:///'));
+  assert.equal(await resolveAudioPath(uri, OPEN), await resolveAudioPath(track, OPEN));
+  // Percent-encoding is undone, and the allowed-directory check still applies afterwards.
+  const spaced = path.join(inside, 'a b#c.wav');
+  writeFileSync(spaced, wav);
+  assert.equal(
+    path.basename(await resolveAudioPath(pathToFileURL(spaced).href, OPEN)),
+    'a b#c.wav',
+  );
+  assert.equal(
+    await code(resolveAudioPath(pathToFileURL(secret).href, { ...OPEN, allowedDirs: [inside] })),
+    'outside_allowed_dirs',
+  );
+});
+
+// The path rules are pure, so Windows' are tested on every platform.
+const win = (input: string): string => localPath(input, 'C:\\Users\\me', path.win32);
+const winCode = (input: string): string => {
+  try {
+    win(input);
+  } catch (error) {
+    assert.ok(error instanceof UserError, String(error));
+    return error.code;
+  }
+  return 'accepted';
+};
+
+test('Windows: drive letters, either slash, and file: URIs', () => {
+  assert.equal(win('C:\\Music\\a.wav'), 'C:\\Music\\a.wav');
+  assert.equal(win('c:/Music/a.wav'), 'c:/Music/a.wav');
+  // A drive letter followed by two slashes is a path, not a URL scheme.
+  assert.equal(win('C://Music/a.wav'), 'C://Music/a.wav');
+  assert.equal(win('file:///C:/Music/a%20b.wav'), 'C:\\Music\\a b.wav');
+  assert.equal(win('file://localhost/C:/Music/a.wav'), 'C:\\Music\\a.wav');
+  assert.equal(win('~\\Music\\a.wav'), 'C:\\Users\\me\\Music\\a.wav');
+  assert.equal(win('~/Music/a.wav'), 'C:\\Users\\me\\Music\\a.wav');
+  // The long-path spelling of a local drive is still a local drive.
+  assert.equal(win('\\\\?\\C:\\Music\\a.wav'), '\\\\?\\C:\\Music\\a.wav');
+});
+
+test('Windows: relative, drive-relative, network and device paths are refused', () => {
+  for (const input of [
+    'Music\\a.wav',
+    'C:a.wav', // relative to the current directory of drive C
+    '\\Music\\a.wav', // relative to the current drive
+    '\\\\server\\share\\a.wav',
+    '//server/share/a.wav',
+    '\\\\?\\UNC\\server\\share\\a.wav',
+    '\\\\.\\pipe\\a',
+    '\\\\.\\PhysicalDrive0',
+    'file://server/share/a.wav',
+    'file:////server/share/a.wav',
+    'https://example.com/a.wav',
+  ]) {
+    assert.equal(winCode(input), 'bad_path', input);
+  }
+});
+
+test('POSIX: a backslash is a character in a name, not a separator', () => {
+  assert.equal(localPath('/music/a\\b.wav', '/home/me', path.posix), '/music/a\\b.wav');
+  assert.equal(localPath('file:///music/a%5Cb.wav', '/home/me', path.posix), '/music/a\\b.wav');
+  assert.equal(localPath('~/a.wav', '/home/me', path.posix), '/home/me/a.wav');
 });
 
 test('a NUL byte in the path is refused', async () => {
@@ -143,6 +212,30 @@ test('a measurement can be cancelled', async () => {
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(measureFile(track, OPEN, LIMITS, controller.signal), { name: 'AbortError' });
+});
+
+test('a measurement under way stops when it is cancelled, whatever the decoder', async () => {
+  const signal = tones([{ seconds: 60, dbfs: -20 }]);
+  const pcm = signal.map((channel) => Array.from(channel, (v) => Math.round(v * 32767) + 0));
+  const flac = path.join(dir, 'long.flac');
+  writeFileSync(
+    flac,
+    encodeFlac(pcm, { sampleRate: 48_000, bitsPerSample: 16, frames: [{ size: 4096, order: 2 }] }),
+  );
+  const wavFile = path.join(dir, 'long-to-cancel.wav');
+  writeFileSync(wavFile, encodeWav(signal, 48_000, 'pcm16'));
+
+  for (const file of [wavFile, flac]) {
+    const controller = new AbortController();
+    const started = performance.now();
+    setTimeout(() => {
+      controller.abort();
+    }, 5);
+    await assert.rejects(measureFile(file, OPEN, LIMITS, controller.signal), {
+      name: 'AbortError',
+    });
+    assert.ok(performance.now() - started < 1000, file);
+  }
 });
 
 test('a programme past the duration limit is refused', async () => {

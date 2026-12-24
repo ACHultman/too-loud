@@ -1,6 +1,6 @@
 import type { FileHandle } from 'node:fs/promises';
 import { PcmFileSource, type PcmLayout, pcmEncodingName, validatePcmLayout } from './pcm.ts';
-import { type AudioSource, UserError } from './types.ts';
+import { type AudioSource, UnsupportedCodecError, UserError } from './types.ts';
 
 const MAX_CHUNKS = 4096;
 
@@ -77,8 +77,7 @@ export async function openAiff(file: FileHandle, fileSize: number): Promise<Audi
       layout = { kind: 'float', bytesPerSample: 8, littleEndian: false };
       break;
     default:
-      throw new UserError(
-        'unsupported_format',
+      throw new UnsupportedCodecError(
         `This AIFF-C file uses "${compression}" compression, not PCM.`,
       );
   }

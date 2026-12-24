@@ -3,10 +3,11 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { createServer } from '../src/server.ts';
+import { measureFile } from '../src/analyze.ts';
+import { createServer, SERVER_VERSION } from '../src/server.ts';
 import { TARGETS } from '../src/targets.ts';
 import { LIMITS, OPEN, scratchDir } from './helpers.ts';
-import { encodeWav, tones } from './signals.ts';
+import { encodeWav, interSampleSine, tones } from './signals.ts';
 
 const dir = scratchDir();
 const dataDir = path.join(dir, 'data');
@@ -54,7 +55,7 @@ const data = <T>(result: Result): T => {
 
 interface Loudness {
   file: { container: string; duration_seconds: number; channels: number };
-  loudness: Record<string, number | null>;
+  loudness: Record<string, number | null> & { true_peak_method: string };
   a_weighted_level_dbfs: (number | null)[];
   targets: { id: string; gain_db: number | null; verdict: string }[];
   sound_pressure: {
@@ -74,7 +75,8 @@ interface Loudness {
 }
 
 test('the server introduces itself and says what it is not', () => {
-  assert.deepEqual(client.getServerVersion(), { name: 'too-loud', version: '0.1.0' });
+  assert.deepEqual(client.getServerVersion(), { name: 'too-loud', version: SERVER_VERSION });
+  assert.match(SERVER_VERSION, /^\d+\.\d+\.\d+/);
   assert.match(client.getInstructions() ?? '', /not sound pressure/);
   assert.match(client.getInstructions() ?? '', /not a medical device/);
 });
@@ -372,4 +374,87 @@ test('the dose log survives a corrupt file by saying so', async () => {
   assert.match(text(result), /not valid JSON.*\[log_unreadable\]/);
   writeFileSync(path.join(dataDir, 'dose-log.json'), '{"version":1,"entries":[{"junk":true}]}');
   assert.deepEqual(data<Today>(await call('todays_dose', {})).entries, []);
+});
+
+test('measure_loudness: true peak is BS.1770 Annex 2 unless "precise" is asked for', async () => {
+  // EBU Tech 3341 case 17: the true peak is -6.02 dBTP and Annex 2 reads 0.3 dB under it.
+  const file = path.join(dir, 'case17.wav');
+  writeFileSync(
+    file,
+    encodeWav(
+      interSampleSine({ rateDivisor: 6, amplitude: 0.5, phaseDegrees: 60 }),
+      48_000,
+      'float32',
+    ),
+  );
+  const standard = await call('measure_loudness', { path: file });
+  const precise = await call('measure_loudness', { path: file, true_peak: 'precise' });
+  const a = data<Loudness>(standard).loudness;
+  const b = data<Loudness>(precise).loudness;
+  assert.equal(a.true_peak_method, 'bs1770');
+  assert.equal(a.true_peak_oversampling, 4);
+  assert.equal(a.true_peak_dbtp, -6.32);
+  assert.equal(b.true_peak_method, 'precise');
+  assert.equal(b.true_peak_oversampling, 8);
+  assert.equal(b.true_peak_dbtp, -6.02);
+  assert.match(text(standard), /\(4x oversampled\)/);
+  assert.match(text(precise), /8x oversampled; "precise" filter, not the one in BS\.1770 Annex 2/);
+
+  const bad = await client
+    .callTool({ name: 'measure_loudness', arguments: { path: file, true_peak: 'best' } })
+    .then((r) => r as Result);
+  assert.equal(bad.isError, true);
+});
+
+test('cancelling the request stops the decode', async () => {
+  // Ten minutes of stereo takes over a second to measure; the cancel lands within a few ms.
+  const long = path.join(dir, 'long.wav');
+  writeFileSync(long, encodeWav(tones([{ seconds: 600, dbfs: -20 }]), 48_000, 'pcm16'));
+
+  let begin: () => void = () => undefined;
+  const begun = new Promise<void>((resolve) => (begin = resolve));
+  const outcome: unknown[] = [];
+  let settle: () => void = () => undefined;
+  const settled = new Promise<void>((resolve) => (settle = resolve));
+  const watched = createServer({
+    open: { ...OPEN, maxBytes: 1024 ** 3, env: { TOO_LOUD_FFMPEG: 'off' } },
+    limits: LIMITS,
+    dataDir,
+    measure: async (...args) => {
+      begin();
+      try {
+        return await measureFile(...args);
+      } catch (error) {
+        outcome.push(error);
+        throw error;
+      } finally {
+        settle();
+      }
+    },
+  });
+  const caller = new Client({ name: 'too-loud-cancel', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await watched.connect(serverSide);
+  await caller.connect(clientSide);
+
+  const controller = new AbortController();
+  const pending = caller.callTool(
+    { name: 'measure_loudness', arguments: { path: long } },
+    { signal: controller.signal },
+  );
+  pending.catch(() => undefined);
+  await begun;
+  const cancelledAt = performance.now();
+  controller.abort();
+
+  await assert.rejects(pending);
+  await settled;
+  // Had the decode run on to the end of the file there would be no error here.
+  // What is thrown is whatever reason the SDK aborted with, so match it loosely.
+  assert.equal(outcome.length, 1, 'the measurement should have been stopped, not finished');
+  assert.match(String(outcome[0]), /abort/i);
+  // It stopped because it was told to, not because it ran out of file.
+  assert.ok(performance.now() - cancelledAt < 500);
+  await caller.close();
+  await watched.close();
 });

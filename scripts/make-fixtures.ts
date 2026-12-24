@@ -44,7 +44,7 @@ interface Fixture {
   name: string;
   sampleRate: number;
   channels: number;
-  wav: 'pcm16' | 'pcm24';
+  wav: 'pcm16' | 'pcm24' | 'float32';
   /** Quantise to 16 bits inside a 24-bit file, to produce FLAC "wasted bits". */
   coarse?: boolean;
   args: string[];
@@ -88,6 +88,23 @@ const fixtures: Fixture[] = [
     wav: 'pcm24',
     coarse: true,
     args: ['-compression_level', '5', '-sample_fmt', 's32'],
+  },
+  // 32 bits per sample: the side channel of a stereo pair needs 33.
+  {
+    name: 's32-stereo-48k-lpc',
+    sampleRate: 48_000,
+    channels: 2,
+    wav: 'float32',
+    args: [
+      '-compression_level',
+      '8',
+      '-sample_fmt',
+      's32',
+      '-bits_per_raw_sample',
+      '32',
+      '-strict',
+      'experimental',
+    ],
   },
   // The largest block size the frame header can name directly, and an odd one it cannot.
   {
