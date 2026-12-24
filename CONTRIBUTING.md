@@ -29,3 +29,7 @@ Add it to `src/targets.ts` with the publisher's own wording, a link to the publi
 ## Releases
 
 The version lives in `package.json`, `manifest.json` and `server.json`; a test fails if they disagree or if `CHANGELOG.md` has no entry for it. Tags are `v` plus the version.
+
+## The README picture
+
+The terminal picture at the top of the README is drawn from real output by `scripts/render-hero.mjs`. If you change what the tool prints, run `npm run build && npm run hero`, look at the four files in `.github/readme/`, and commit them. The demo is synthesised and prints the same thing every time, so CI runs `npm run hero -- --check` and fails if the picture is out of date. The header of the script says what is cut and what styling is added.

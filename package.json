@@ -31,7 +31,8 @@
     "bench": "node scripts/bench.ts",
     "truepeak-study": "node scripts/truepeak-study.ts",
     "mcpb": "node scripts/mcpb.ts",
-    "demo": "npm run build && node scripts/demo.ts"
+    "demo": "npm run build && node scripts/demo.ts",
+    "hero": "node scripts/render-hero.mjs"
   },
   "keywords": [
     "mcp",
