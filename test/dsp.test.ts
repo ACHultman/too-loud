@@ -3,12 +3,7 @@ import { test } from 'node:test';
 import { Analyzer } from '../src/analyze.ts';
 import { A_WEIGHTING_POLES, aWeightingDb, aWeightingFilterDb } from '../src/dsp/aweighting.ts';
 import { magnitudeDb, poleFrequency, retune } from '../src/dsp/biquad.ts';
-import {
-  channelLayout,
-  K_STAGE_1,
-  K_STAGE_2,
-  kWeighting,
-} from '../src/dsp/kweighting.ts';
+import { channelLayout, K_STAGE_1, K_STAGE_2, kWeighting } from '../src/dsp/kweighting.ts';
 import { oversamplingFactor } from '../src/dsp/truepeak.ts';
 import { analyze } from './conformance-cases.ts';
 import { tones } from './signals.ts';

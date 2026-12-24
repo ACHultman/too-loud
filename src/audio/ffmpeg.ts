@@ -112,8 +112,16 @@ function probe(tools: FfmpegTools, file: string, signal?: AbortSignal): Promise<
   });
 }
 
+/** ffmpeg's complaint, without its per-instance pointer noise, on one line. */
 function lastLine(text: string): string {
-  return text.trim().split(/\r?\n/).pop()?.slice(0, 300) ?? '';
+  return text
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\[[^\]]*\]\s*/, '').trim())
+    .filter((line) => line !== '')
+    .slice(-2)
+    .join('; ')
+    .slice(0, 300);
 }
 
 /** True when an ffmpeg binary can actually be started. */

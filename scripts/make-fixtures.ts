@@ -52,13 +52,50 @@ interface Fixture {
 
 const fixtures: Fixture[] = [
   // Fixed predictors only, independent channels.
-  { name: 's16-stereo-44k-fixed', sampleRate: 44_100, channels: 2, wav: 'pcm16', args: ['-compression_level', '0'] },
+  {
+    name: 's16-stereo-44k-fixed',
+    sampleRate: 44_100,
+    channels: 2,
+    wav: 'pcm16',
+    args: ['-compression_level', '0'],
+  },
   // LPC with stereo decorrelation: the common case.
-  { name: 's16-stereo-44k-lpc', sampleRate: 44_100, channels: 2, wav: 'pcm16', args: ['-compression_level', '8'] },
-  { name: 's24-stereo-48k-lpc', sampleRate: 48_000, channels: 2, wav: 'pcm24', args: ['-compression_level', '12', '-sample_fmt', 's32'] },
-  { name: 's24-mono-96k', sampleRate: 96_000, channels: 1, wav: 'pcm24', args: ['-compression_level', '5', '-sample_fmt', 's32'] },
-  { name: 's24-wasted-bits', sampleRate: 48_000, channels: 2, wav: 'pcm24', coarse: true, args: ['-compression_level', '5', '-sample_fmt', 's32'] },
-  { name: 's16-5.1-48k', sampleRate: 48_000, channels: 6, wav: 'pcm16', args: ['-compression_level', '5'] },
+  {
+    name: 's16-stereo-44k-lpc',
+    sampleRate: 44_100,
+    channels: 2,
+    wav: 'pcm16',
+    args: ['-compression_level', '8'],
+  },
+  {
+    name: 's24-stereo-48k-lpc',
+    sampleRate: 48_000,
+    channels: 2,
+    wav: 'pcm24',
+    args: ['-compression_level', '12', '-sample_fmt', 's32'],
+  },
+  {
+    name: 's24-mono-96k',
+    sampleRate: 96_000,
+    channels: 1,
+    wav: 'pcm24',
+    args: ['-compression_level', '5', '-sample_fmt', 's32'],
+  },
+  {
+    name: 's24-wasted-bits',
+    sampleRate: 48_000,
+    channels: 2,
+    wav: 'pcm24',
+    coarse: true,
+    args: ['-compression_level', '5', '-sample_fmt', 's32'],
+  },
+  {
+    name: 's16-5.1-48k',
+    sampleRate: 48_000,
+    channels: 6,
+    wav: 'pcm16',
+    args: ['-compression_level', '5'],
+  },
 ];
 
 for (const fixture of fixtures) {
@@ -71,10 +108,22 @@ for (const fixture of fixtures) {
   const wav = path.join(temp, `${fixture.name}.wav`);
   writeFileSync(wav, encodeWav(signal, fixture.sampleRate, fixture.wav));
   execFileSync('ffmpeg', [
-    '-nostdin', '-hide_banner', '-v', 'error', '-y',
-    '-i', wav,
-    '-c:a', 'flac', ...fixture.args,
-    '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact',
+    '-nostdin',
+    '-hide_banner',
+    '-v',
+    'error',
+    '-y',
+    '-i',
+    wav,
+    '-c:a',
+    'flac',
+    ...fixture.args,
+    '-map_metadata',
+    '-1',
+    '-fflags',
+    '+bitexact',
+    '-flags:a',
+    '+bitexact',
     path.join(out, `${fixture.name}.flac`),
   ]);
   console.log(`wrote ${fixture.name}.flac`);

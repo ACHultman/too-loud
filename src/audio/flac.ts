@@ -15,6 +15,12 @@ function corrupt(detail: string): UserError {
   return new UserError('corrupt_file', `This FLAC file is damaged or not valid FLAC: ${detail}.`);
 }
 
+class TruncatedError extends UserError {
+  constructor() {
+    super('corrupt_file', 'This FLAC file ends in the middle of a frame.');
+  }
+}
+
 class BitReader {
   private readonly data: Uint8Array;
   private pos: number;
@@ -42,7 +48,7 @@ class BitReader {
   /** Unsigned read of up to 24 bits. */
   private readSmall(n: number): number {
     while (this.bits < n) {
-      if (this.pos >= this.data.length) throw corrupt('it ends in the middle of a frame');
+      if (this.pos >= this.data.length) throw new TruncatedError();
       this.cache = (this.cache << 8) | this.data[this.pos++]!;
       this.bits += 8;
     }
@@ -68,7 +74,7 @@ class BitReader {
     let count = 0;
     for (;;) {
       if (this.bits === 0) {
-        if (this.pos >= this.data.length) throw corrupt('it ends in the middle of a frame');
+        if (this.pos >= this.data.length) throw new TruncatedError();
         this.cache = this.data[this.pos++]!;
         this.bits = 8;
       }
@@ -250,6 +256,59 @@ function skipCodedNumber(bits: BitReader): void {
   for (let i = 0; i < extra; i++) bits.readBits(8);
 }
 
+/**
+ * Decode one frame into `decoded`. Returns null where the audio has ended and
+ * something that is not a frame follows.
+ */
+function readFrame(
+  bits: BitReader,
+  info: StreamInfo,
+  decoded: Int32Array[],
+  capacity: number,
+  produced: number,
+): { blockSize: number; assignment: number } | null {
+  const sync = bits.readBits(15);
+  if (sync !== 0x7ffc) {
+    // Encoders pad and taggers append; anything else is damage.
+    if (info.totalSamples === 0 && produced > 0) return null;
+    throw corrupt(`lost frame sync after ${produced} samples`);
+  }
+  bits.readBits(1); // blocking strategy
+  const blockSizeCode = bits.readBits(4);
+  const sampleRateCode = bits.readBits(4);
+  const assignment = bits.readBits(4);
+  const sampleSizeCode = bits.readBits(3);
+  if (bits.readBits(1) !== 0) throw corrupt('reserved header bit set');
+  skipCodedNumber(bits);
+
+  let blockSize = BLOCK_SIZES[blockSizeCode] ?? 0;
+  if (blockSizeCode === 6) blockSize = bits.readBits(8) + 1;
+  else if (blockSizeCode === 7) blockSize = bits.readBits(16) + 1;
+  if (blockSize === 0 || blockSize > capacity) throw corrupt('bad block size');
+  if (sampleRateCode === 12) bits.readBits(8);
+  else if (sampleRateCode === 13 || sampleRateCode === 14) bits.readBits(16);
+  else if (sampleRateCode === 15) throw corrupt('bad sample rate code');
+  bits.readBits(8); // header CRC-8; the stream MD5 is the check that matters
+
+  const frameBits = sampleSizeCode === 0 ? info.bitsPerSample : SAMPLE_SIZES[sampleSizeCode]!;
+  if (frameBits !== info.bitsPerSample) throw corrupt('sample size changes mid-stream');
+  const frameChannels = assignment < 8 ? assignment + 1 : 2;
+  if (assignment > 10 || frameChannels !== info.channels) {
+    throw corrupt('channel layout changes mid-stream');
+  }
+
+  for (let c = 0; c < frameChannels; c++) {
+    // The side channel of a decorrelated pair carries one extra bit.
+    const isSide =
+      (assignment === 8 && c === 1) ||
+      (assignment === 9 && c === 0) ||
+      (assignment === 10 && c === 1);
+    decodeSubframe(bits, decoded[c]!, blockSize, frameBits + (isSide ? 1 : 0));
+  }
+  bits.alignToByte();
+  bits.readBits(16); // frame CRC-16
+  return { blockSize, assignment };
+}
 export class FlacSource implements AudioSource {
   readonly notes: string[] = [];
   readonly format: AudioFormat;
@@ -297,46 +356,17 @@ export class FlacSource implements AudioSource {
     while (!bits.atEnd && (info.totalSamples === 0 || produced < info.totalSamples)) {
       signal?.throwIfAborted();
 
-      const sync = bits.readBits(15);
-      if (sync !== 0x7ffc) {
-        // Encoders pad and taggers append; anything else is damage.
-        if (info.totalSamples === 0 && produced > 0) break;
-        throw corrupt(`lost frame sync after ${produced} samples`);
+      let frame: { blockSize: number; assignment: number } | null;
+      try {
+        frame = readFrame(bits, info, decoded, capacity, produced);
+      } catch (error) {
+        // A download that stopped half way is still worth measuring.
+        if (error instanceof TruncatedError && produced > 0) break;
+        throw error;
       }
-      bits.readBits(1); // blocking strategy
-      const blockSizeCode = bits.readBits(4);
-      const sampleRateCode = bits.readBits(4);
-      const assignment = bits.readBits(4);
-      const sampleSizeCode = bits.readBits(3);
-      if (bits.readBits(1) !== 0) throw corrupt('reserved header bit set');
-      skipCodedNumber(bits);
-
-      let blockSize = BLOCK_SIZES[blockSizeCode] ?? 0;
-      if (blockSizeCode === 6) blockSize = bits.readBits(8) + 1;
-      else if (blockSizeCode === 7) blockSize = bits.readBits(16) + 1;
-      if (blockSize === 0 || blockSize > capacity) throw corrupt('bad block size');
-      if (sampleRateCode === 12) bits.readBits(8);
-      else if (sampleRateCode === 13 || sampleRateCode === 14) bits.readBits(16);
-      else if (sampleRateCode === 15) throw corrupt('bad sample rate code');
-      bits.readBits(8); // header CRC-8; the stream MD5 is the check that matters
-
-      const frameBits = sampleSizeCode === 0 ? info.bitsPerSample : SAMPLE_SIZES[sampleSizeCode]!;
-      if (frameBits !== info.bitsPerSample) throw corrupt('sample size changes mid-stream');
-      const frameChannels = assignment < 8 ? assignment + 1 : 2;
-      if (assignment > 10 || frameChannels !== info.channels) {
-        throw corrupt('channel layout changes mid-stream');
-      }
-
-      for (let c = 0; c < frameChannels; c++) {
-        // The side channel of a decorrelated pair carries one extra bit.
-        const isSide =
-          (assignment === 8 && c === 1) ||
-          (assignment === 9 && c === 0) ||
-          (assignment === 10 && c === 1);
-        decodeSubframe(bits, decoded[c]!, blockSize, frameBits + (isSide ? 1 : 0));
-      }
-      bits.alignToByte();
-      bits.readBits(16); // frame CRC-16
+      if (frame === null) break;
+      const { blockSize, assignment } = frame;
+      const frameChannels = info.channels;
 
       const left = decoded[0]!;
       const right = decoded[1];
