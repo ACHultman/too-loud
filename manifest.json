@@ -1,0 +1,50 @@
+{
+  "manifest_version": "0.3",
+  "name": "too-loud",
+  "display_name": "too-loud",
+  "version": "0.1.0",
+  "description": "Measures how loud an audio file is (BS.1770 LUFS, true peak) and works out noise dose.",
+  "author": {
+    "name": "Adam Hultman",
+    "url": "https://github.com/ACHultman"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ACHultman/too-loud"
+  },
+  "homepage": "https://github.com/ACHultman/too-loud",
+  "documentation": "https://github.com/ACHultman/too-loud#readme",
+  "support": "https://github.com/ACHultman/too-loud/issues",
+  "license": "MIT",
+  "keywords": ["loudness", "lufs", "ebu-r128", "bs1770", "true-peak", "hearing", "noise-dose"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"]
+    }
+  },
+  "tools": [
+    {
+      "name": "measure_loudness",
+      "description": "Measure a local audio file: LUFS, loudness range, true peak, and delivery targets."
+    },
+    {
+      "name": "compare_targets",
+      "description": "Compare a loudness figure with published delivery targets."
+    },
+    {
+      "name": "listening_time",
+      "description": "How long a sound level is allowed under NIOSH, OSHA and WHO-ITU."
+    },
+    { "name": "noise_dose", "description": "Work out the noise dose of a described exposure." },
+    { "name": "log_exposure", "description": "Add a listening session to the local dose log." },
+    { "name": "todays_dose", "description": "Today's and this week's logged noise dose." },
+    { "name": "clear_dose_log", "description": "Delete entries from the local dose log." }
+  ],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=22.18.0" }
+  }
+}

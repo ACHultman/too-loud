@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ACHultman/too-loud",
+  "title": "too-loud",
+  "description": "Measures loudness (BS.1770 LUFS, true peak) of local audio files and works out noise dose.",
+  "repository": {
+    "url": "https://github.com/ACHultman/too-loud",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/ACHultman/too-loud/releases/download/v0.1.0/too-loud-0.1.0.mcpb",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

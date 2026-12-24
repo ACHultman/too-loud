@@ -30,6 +30,7 @@
     "conformance": "node scripts/conformance.ts",
     "bench": "node scripts/bench.ts",
     "truepeak-study": "node scripts/truepeak-study.ts",
+    "mcpb": "node scripts/mcpb.ts",
     "demo": "npm run build && node scripts/demo.ts"
   },
   "keywords": [
