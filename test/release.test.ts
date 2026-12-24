@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
@@ -84,4 +85,95 @@ test('the bundle writer produces a zip that reads back', () => {
   assert.deepEqual(seen['dist/index.js'], text);
   assert.deepEqual(seen['r\u00e9sum\u00e9.bin'], random);
   assert.deepEqual(modes, [0o100755, 0o100644]);
+});
+
+// -- release plumbing ---------------------------------------------------------
+
+const text = (name: string): string => readFileSync(path.join(root, name), 'utf8');
+
+test('the lockfile carries the version in package.json', () => {
+  const lock = json('package-lock.json') as { name: string; version: string };
+  assert.deepEqual({ name: lock.name, version: lock.version }, { name: 'too-loud', version });
+});
+
+test('every install command in the README pins this version\u2019s tag', () => {
+  const specs = [...text('README.md').matchAll(/github:ACHultman\/too-loud(#[\w.-]+)?/g)];
+  assert.ok(specs.length > 0);
+  // Not one left unpinned, and not a 40-character SHA: npm 10 cannot install those.
+  assert.deepEqual([...new Set(specs.map((match) => match[1]))], [`#v${version}`]);
+});
+
+test('CI and `npm run pedant` audit with the same mcp-pedant release, writes probed', () => {
+  // Dependabot moves the pin in the workflow. It cannot see the one in a script string.
+  const ci = text('.github/workflows/ci.yml');
+  const inCi = /ACHultman\/mcp-pedant@[0-9a-f]{40} # (v[\d.]+)/.exec(ci)?.[1];
+  const script = (json('package.json') as { scripts: Record<string, string> }).scripts.pedant ?? '';
+  const inScript = /ACHultman\/mcp-pedant#(v[\d.]+)/.exec(script)?.[1];
+  assert.ok(inCi, 'the workflow pins mcp-pedant to a commit with its tag in a comment');
+  assert.equal(inScript, inCi);
+  // The server has write tools, so both audits probe them.
+  assert.match(ci, /args: --probe-writes/);
+  assert.match(script, /--probe-writes/);
+  assert.match(script, /--fail-on low/);
+  assert.match(ci, /fail-on: low/);
+});
+
+test('every workflow job has a time limit', () => {
+  for (const file of ['.github/workflows/ci.yml', '.github/workflows/release.yml']) {
+    const jobs = text(file).split(/\njobs:\n/)[1] ?? '';
+    const names = [...jobs.matchAll(/^ {2}([\w-]+):$/gm)].map((match) => match[1]);
+    assert.ok(names.length > 0, file);
+    assert.equal([...jobs.matchAll(/^ {4}timeout-minutes: \d+$/gm)].length, names.length, file);
+  }
+});
+
+test('CI installs from git on npm 10, 11 and 12, validates server.json and smoke-tests the tarball', () => {
+  const ci = text('.github/workflows/ci.yml');
+  assert.match(ci, /npm: \[10, 11, 12\]/);
+  assert.match(ci, /--allow-git=root/);
+  assert.match(ci, /npm run validate:server-json/);
+  assert.match(ci, /npm run smoke/);
+});
+
+test('the release workflow refuses a tag that is not the version, and publishes to no registry', () => {
+  const release = text('.github/workflows/release.yml');
+  assert.match(release, /types: \[published\]/);
+  assert.match(
+    release,
+    /test "v\$\(node -p "require\('\.\/package\.json'\)\.version"\)" = "\$TAG"/,
+  );
+  assert.match(release, /gh release upload "\$TAG" build\/\*\.mcpb build\/server\.json/);
+  assert.doesNotMatch(release, /npm publish|mcp-publisher/);
+});
+
+test('server.json is valid against the registry schema it names', () => {
+  const run = spawnSync(
+    process.execPath,
+    [path.join(root, 'scripts', 'validate-server-json.mjs')],
+    {
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const schema = json('schemas/server.schema.json') as { $id: string };
+  assert.equal((json('server.json') as { $schema: string }).$schema, schema.$id);
+});
+
+test('the validator refuses a server.json the registry would', () => {
+  const bad = path.join(scratchDir(), 'server.json');
+  writeFileSync(bad, JSON.stringify({ ...(json('server.json') as object), name: 'no namespace' }));
+  const run = spawnSync(
+    process.execPath,
+    [path.join(root, 'scripts', 'validate-server-json.mjs'), bad],
+    { encoding: 'utf8' },
+  );
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /\/name must match pattern/);
+});
+
+test('Dependabot watches the actions and the npm dependencies', () => {
+  const config = text('.github/dependabot.yml');
+  assert.match(config, /package-ecosystem: github-actions/);
+  assert.match(config, /package-ecosystem: npm/);
+  assert.match(config, /dependency-type: development/);
 });

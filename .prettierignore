@@ -5,3 +5,6 @@ test/fixtures/
 build/
 # The same file is in each of my tool repositories; it is kept byte-identical.
 scripts/lib/terminal-svg.mjs
+# Vendored from the MCP Registry, and a script shared with my other servers: kept byte-identical.
+schemas/
+scripts/validate-server-json.mjs
