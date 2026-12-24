@@ -71,7 +71,7 @@ jobs:
       # The reviewer is pinned to a commit so its rules hold still. Dependabot
       # proposes the next one; `npm run pedant` has to name the same release,
       # and a test fails until it does.
-      - uses: ACHultman/mcp-pedant@3d2b3b9fd0ad978807e8808eb0c0e50173e19038 # v0.2.0
+      - uses: ACHultman/mcp-pedant@4bab7d63df16e07fd724fd7bf104e7cc31af4bc9 # v0.3.0
         with:
           target: node dist/index.js
           fail-on: low

@@ -31,6 +31,8 @@ Claude Code:
 claude mcp add too-loud -- npx -y github:ACHultman/too-loud#v0.2.0
 ```
 
+npm 12 needs `--allow-git=root` after `-y`.
+
 Claude Desktop, in `claude_desktop_config.json`:
 
 ```json
@@ -245,7 +247,7 @@ The default true-peak meter is the one printed in BS.1770-5 Annex 2, because a f
 | White noise at full scale, 48 kHz   | +5.64 (64x FFT) | +4.66             | +5.60     | +5.3             |
 | That master after AAC at 128 kbit/s | +1.23 (64x FFT) | +1.11             | +1.22     | +1.2             |
 
-All dBTP. Where there is no analytic answer the reference is a 64x FFT interpolation, which is my best estimate and not ground truth; `precise` reads 0.04 dB over it on the clipped master. The full table, the method and the reasoning are in [docs/true-peak.md](docs/true-peak.md), and `npm run truepeak-study` reproduces it.
+All dBTP. Where there is no analytic answer the reference is a 64x FFT interpolation, which is my best estimate and not ground truth; `precise` reads 0.04 dB over it on the clipped master. The clipped master rows use the first 20 seconds of the demo file, most of which is its quiet opening section. The whole 3:32 file, measured in [the session above](#a-session), reads +0.25 dBTP on the default meter. The full table, the method and the reasoning are in [docs/true-peak.md](docs/true-peak.md), and `npm run truepeak-study` reproduces it.
 
 ### Other checks
 
@@ -262,14 +264,14 @@ All dBTP. Where there is no analytic answer the reference is a 64x FFT interpola
 
 One hour of 16-bit 48 kHz audio, best of three runs, ffmpeg not involved. Apple M5 Pro, Node 24.19.0, macOS. "Before" is the code as first pushed (commit `c889ec8`); "after" is 0.1.0. `npm run bench` prints the "after" columns on your machine.
 
-| Signal                           | Format | File    | Before  | After   | After, times real time |
-| -------------------------------- | ------ | ------- | ------- | ------- | ---------------------- |
-| stereo programme                 | WAV    | 659 MB  | 7.75 s  | 4.53 s  | 795x                   |
-| stereo programme                 | FLAC   | 462 MB  | 19.75 s | 12.75 s | 282x                   |
-| 5.1 programme                    | WAV    | 1978 MB | 22.15 s | 12.04 s | 299x                   |
-| 5.1 programme                    | FLAC   | 1387 MB | refused | 36.16 s | 100x                   |
-| stereo white noise at full scale | WAV    | 659 MB  | 33.10 s | 15.19 s | 237x                   |
-| stereo white noise at full scale | FLAC   | 671 MB  | 41.90 s | 23.09 s | 156x                   |
+| Signal                           | Format | File     | Before  | After   | After, times real time |
+| -------------------------------- | ------ | -------- | ------- | ------- | ---------------------- |
+| stereo programme                 | WAV    | 659 MiB  | 7.75 s  | 4.53 s  | 795x                   |
+| stereo programme                 | FLAC   | 462 MiB  | 19.75 s | 12.75 s | 282x                   |
+| 5.1 programme                    | WAV    | 1978 MiB | 22.15 s | 12.04 s | 299x                   |
+| 5.1 programme                    | FLAC   | 1387 MiB | refused | 36.16 s | 100x                   |
+| stereo white noise at full scale | WAV    | 659 MiB  | 33.10 s | 15.19 s | 237x                   |
+| stereo white noise at full scale | FLAC   | 671 MiB  | 41.90 s | 23.09 s | 156x                   |
 
 The first version read a whole FLAC into memory and refused anything over 1 GiB. It now streams: measuring the one-hour stereo FLAC peaked at 104 MiB of resident memory, down from 560 MiB.
 
@@ -336,11 +338,18 @@ npm run test:web         # the page in three browsers (npx playwright install fi
 npm run lint && npm run typecheck
 ```
 
-TypeScript, strict, no build step for tests (Node runs the sources directly). Two runtime dependencies: the MCP SDK and zod. The web page has none; esbuild bundles it. [CONTRIBUTING.md](CONTRIBUTING.md) has the house rules and [CHANGELOG.md](CHANGELOG.md) the history.
+TypeScript, strict. Node runs the test sources directly, with no compile step for them. `npm test` builds `dist/` first because some suites start the built server. Two runtime dependencies: the MCP SDK and zod. The web page has none; esbuild bundles it. [CONTRIBUTING.md](CONTRIBUTING.md) has the house rules and [CHANGELOG.md](CHANGELOG.md) the history.
 
 ### MCP Registry
 
 Not listed yet. The [MCP Registry](https://modelcontextprotocol.io/registry) holds metadata that points at a package somewhere else, and for a project that is not on npm it accepts an MCP Bundle attached to a GitHub release. So the pieces are here: `manifest.json`, `server.json`, and `npm run mcpb`, which builds `build/too-loud-0.2.0.mcpb` and a copy of `server.json` with the bundle's SHA-256 in it. `server.json` validates against the registry's schema and the manifest against the MCPB tool's. The bundle unpacks and the server in it runs. Publishing a GitHub Release runs a workflow that checks the tag against `package.json`, builds the bundle on the tagged commit and attaches it with that `server.json`. I have not installed the bundle in Claude Desktop, and nothing has been published to the registry or to npm.
+
+## Related
+
+- [mcp-pedant](https://github.com/ACHultman/mcp-pedant): the reviewer. It audits an MCP server and cites the spec for each finding.
+- [mcp-stickler](https://github.com/ACHultman/mcp-stickler): the proxy. It sits between a client and a stdio server and enforces a policy.
+- [careful-mcp-server](https://github.com/ACHultman/careful-mcp-server): the starter. It writes a TypeScript MCP server that passes the review.
+- [claude-plugins](https://github.com/ACHultman/claude-plugins): the marketplace. It installs my MCP servers as Claude Code plugins.
 
 ## Licence
 

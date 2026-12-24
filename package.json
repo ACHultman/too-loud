@@ -33,7 +33,7 @@
     "smoke": "node scripts/smoke-packed.mjs",
     "validate:server-json": "node scripts/validate-server-json.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run validate:server-json && npm run smoke",
-    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.2.0 --fail-on low --probe-writes --pass-env TOO_LOUD_DATA_DIR -- node dist/index.js",
+    "pedant": "npx -y --allow-git=root github:ACHultman/mcp-pedant#v0.3.0 --fail-on low --probe-writes --pass-env TOO_LOUD_DATA_DIR -- node dist/index.js",
     "conformance": "node scripts/conformance.ts",
     "bench": "node scripts/bench.ts",
     "truepeak-study": "node scripts/truepeak-study.ts",
