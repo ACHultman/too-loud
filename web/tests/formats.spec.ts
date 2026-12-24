@@ -84,7 +84,15 @@ const FORMATS: Format[] = [
     tolerance: [0.03, 0.05, 1.5],
     rate: 44_100,
   },
-  { file: 'master-44k.opus', what: 'Opus', everywhere: false, tolerance: LOSSY, rate: 48_000 },
+  // Opus: WebKit on Linux decodes through GStreamer and reads this file's true peak
+  // 0.32 dB away from ffmpeg. Everywhere else it agrees to a millionth.
+  {
+    file: 'master-44k.opus',
+    what: 'Opus',
+    everywhere: false,
+    tolerance: [0.03, 0.05, 0.5],
+    rate: 48_000,
+  },
   {
     file: 'master-44k-alac.m4a',
     what: 'Apple Lossless in MP4',
@@ -133,11 +141,15 @@ test('each format, beside the server\u2019s reading of the same file', async ({ 
     };
     matrix[format.what] = { decoded: true, difference };
     const [integrated, range, peak] = format.tolerance;
-    expect(Math.abs(difference.integrated), `${format.what}: integrated`).toBeLessThanOrEqual(
-      integrated,
-    );
-    expect(Math.abs(difference.loudnessRange), `${format.what}: range`).toBeLessThanOrEqual(range);
-    expect(Math.abs(difference.truePeak), `${format.what}: true peak`).toBeLessThanOrEqual(peak);
+    expect
+      .soft(Math.abs(difference.integrated), `${format.what}: integrated`)
+      .toBeLessThanOrEqual(integrated);
+    expect
+      .soft(Math.abs(difference.loudnessRange), `${format.what}: range`)
+      .toBeLessThanOrEqual(range);
+    expect
+      .soft(Math.abs(difference.truePeak), `${format.what}: true peak`)
+      .toBeLessThanOrEqual(peak);
     // Decoded at the file's own rate, with no resampling note.
     await expect(page.locator('.file-line')).toContainText(`${format.rate} Hz`);
     await expect(page.locator('#result')).not.toContainText('resampled');

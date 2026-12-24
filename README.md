@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/ACHultman/too-loud/actions/workflows/ci.yml/badge.svg)](https://github.com/ACHultman/too-loud/actions/workflows/ci.yml)
 
-An MCP server that answers two questions about audio: how loud is this file, and what does a given level do to my ears over a given time.
+An MCP server, and a web page, that answer two questions about audio: how loud is this file, and what does a given level do to my ears over a given time.
+
+**[Use it in your browser](https://achultman.github.io/too-loud/).** Drop a file, read the answer. The file never leaves your machine: it is decoded and measured in the tab, there is no server and no analytics, and the page makes no network request once it has loaded.
 
 <picture>
   <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset=".github/readme/hero-dark-narrow.svg">
@@ -17,7 +19,7 @@ The second is arithmetic. Give it a level in dBA and a duration and it works out
 
 It keeps the two apart. A file's LUFS is a digital level. It is not sound pressure at an ear, and the server will not pretend it is unless you tell it how your playback chain is calibrated.
 
-It runs locally over stdio. No network, no telemetry.
+The server runs locally over stdio. No network, no telemetry. The [web page](#the-web-page) is the same meter built for a browser.
 
 ## Install
 
@@ -26,7 +28,7 @@ Node 22.18 or later. Nothing is on npm; `npx` installs from GitHub and builds on
 Claude Code:
 
 ```sh
-claude mcp add too-loud -- npx -y github:ACHultman/too-loud#v0.1.1
+claude mcp add too-loud -- npx -y github:ACHultman/too-loud#v0.2.0
 ```
 
 Claude Desktop, in `claude_desktop_config.json`:
@@ -36,13 +38,13 @@ Claude Desktop, in `claude_desktop_config.json`:
   "mcpServers": {
     "too-loud": {
       "command": "npx",
-      "args": ["-y", "github:ACHultman/too-loud#v0.1.1"]
+      "args": ["-y", "github:ACHultman/too-loud#v0.2.0"]
     }
   }
 }
 ```
 
-Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud#v0.1.1`, or clone, `npm install`, and run `node dist/index.js`.
+Anything else that speaks MCP over stdio: run `npx -y github:ACHultman/too-loud#v0.2.0`, or clone, `npm install`, and run `node dist/index.js`.
 
 Pin the tag, as above, so an update is something you choose. Use the tag and not a full 40-character commit SHA: npm 10 fails on those with "GitFetcher requires an Arborist constructor to pack a tarball". A ref name or a 12-character short SHA works on npm 10.9, 11.17 and 12.2, which are the three I tried.
 
@@ -118,6 +120,32 @@ This is arithmetic from published exposure limits, not a medical device and not 
 > measure_loudness {"path":"/demo/final-FINAL-v7.wav"}
 (isError) No file at /demo/final-FINAL-v7.wav. [file_not_found]
 ```
+
+## The web page
+
+<https://achultman.github.io/too-loud/> is for people without an MCP client. Drop an audio file, or press the demo button, and it shows integrated loudness, loudness range, true peak and sample peak; what each [delivery target](#delivery-targets) does with the file, in the same words the server uses; loudness over time; and a short reading of what it means. A second page works out a NIOSH, OSHA and WHO-ITU dose from a level and a duration.
+
+It is the same code. The page is built from the files in `src/` that the server is compiled from: the meter, the target table, the exposure arithmetic and the wording. A test fails if the page grows its own copy or if one of those files starts needing Node. The 29 EBU synthetic signals go through the page's built worker in Chromium, Firefox and WebKit and through the Node meter, and every figure agrees to within 1e-12, relative.
+
+Only the decoding differs. The server reads WAV, AIFF and FLAC itself and gives the rest to ffmpeg. A page has `decodeAudioData`, which returns 32-bit floats and quietly resamples to the rate of the context it was called on. So the page reads the file's own sample rate from its header and asks for a context at that rate. Nothing is resampled. Where it cannot do that, it decodes at 48 kHz and says so in the result.
+
+What that came to on a 20-second test master, page against server, on macOS:
+
+| File                                       | Difference from the server                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ |
+| WAV, 24-bit and 32-bit float, to 96 kHz    | None to twelve decimal places, in all three engines                                  |
+| WAV and FLAC, 16-bit                       | None in WebKit. 0.0003 dB and 0.0001 LU high in Chrome; in Firefox for WAV only      |
+| MP3, AAC, Opus (server side: ffmpeg 9.0.1) | Under 0.0002 LU and 0.0004 dB of true peak. WebKit on a 22.05 kHz MP3: 0.009 LU      |
+| Ogg Vorbis                                 | Loudness within 0.001 LU. True peak 0.74 dB above ffmpeg's, in all three. Unresolved |
+| Resampled by the browser (the fallback)    | Up to 0.05 LU, 0.06 dB of true peak, 0.12 dB of sample peak                          |
+
+What a browser will decode is up to the browser. Chrome 159, Firefox 162 and Playwright's WebKit 27.2, all on macOS, read WAV, MP3, FLAC, AAC, Ogg Vorbis and Opus. Only WebKit read Apple Lossless and AIFF. LINUX_SENTENCE I have not run Safari itself, or anything on Windows, Android or iOS. A file the browser refuses gets an error, not a number.
+
+A browser decodes a whole file into memory, at four bytes a sample. An hour of stereo at 44.1 kHz took 7 to 19 seconds and 2 to 7 GB of memory on a 48 GB Apple M5 Pro, depending on the browser. The page stops at a 1,536 MB file or 2,048 MB of decoded audio, which is 1 hour 41 minutes of stereo at 44.1 kHz. That limit is a guess at what an ordinary machine survives: I have not tried one with 8 GB, or a real phone. The server streams and has no such limit.
+
+The page weighs WEIGHT_SENTENCE There is no framework, no font, no image and no third-party script. Its Content-Security-Policy has `connect-src 'none'`, so the browser itself refuses any connection the page might try to open. A test records every request in each browser: four when the page loads, none after. axe-core finds no WCAG A or AA violation in either colour scheme, at desktop or phone size, in any of the three engines. I have not tested it with a screen reader.
+
+It has no "precise" true-peak mode and takes no playback calibration, so it never estimates sound pressure. [docs/web.md](docs/web.md) has the full tables, the method, and the list of what is not handled.
 
 ## Tools
 
@@ -225,6 +253,7 @@ All dBTP. Where there is no analytic answer the reference is a 64x FFT interpola
 - Exposure maths against the tables the standards print: NIOSH Table 1-1, OSHA Table G-16a and the Appendix A dose-to-TWA table, and the H.870 weekly allowance. Two rows are exempted as misprints in the NIOSH document and the tests say which: Table 1-1 gives 18 min 59 s at 99 dBA where its own formula gives 18 min 54 s, and Table 1-2 gives a TWA of 102.0 for a 50,000% dose where the formula gives 112.0.
 - Properties, on generated inputs: X dB of gain moves every loudness figure by X LU and leaves range alone; block size and channel order don't change the result; +3 dB halves NIOSH time and +5 dB halves OSHA time; dose is additive.
 - Every tool through an in-memory MCP client, and the built server over real stdio. Cancelling a request stops the decode.
+- The web page in Chromium, Firefox and WebKit, at desktop and phone sizes, on every push, and again against the published page after each deploy. See [The web page](#the-web-page).
 - [mcp-pedant](https://github.com/ACHultman/mcp-pedant), my MCP server reviewer, audits the built server in CI. Any finding it rates low or higher fails the build.
 
 ## Speed
@@ -277,7 +306,7 @@ Where there is no published figure the tool says so and computes nothing. These 
 - The exposure limits were written for workplace noise over a working life. Applying them to music is common practice and still an extrapolation.
 - The dose log is a JSON file you fill in by hand or by asking. Nothing is measured from a microphone and nothing listens.
 
-Not goals: a limiter, a normaliser, batch processing, a GUI, anything real-time.
+Not goals: a limiter, a normaliser, batch processing, anything real-time.
 
 ## Sources
 
@@ -300,14 +329,16 @@ npm run truepeak-study   # the true-peak table (wants ffmpeg)
 npm run bench            # the speed table; writes about 6 GB to the temp directory
 npm run demo             # the session above
 npm run mcpb             # an MCP Bundle in build/
+npm run build:web        # the web page, into site/
+npm run test:web         # the page in three browsers (npx playwright install first)
 npm run lint && npm run typecheck
 ```
 
-TypeScript, strict, no build step for tests (Node runs the sources directly). Two runtime dependencies: the MCP SDK and zod. [CONTRIBUTING.md](CONTRIBUTING.md) has the house rules and [CHANGELOG.md](CHANGELOG.md) the history.
+TypeScript, strict, no build step for tests (Node runs the sources directly). Two runtime dependencies: the MCP SDK and zod. The web page has none; esbuild bundles it. [CONTRIBUTING.md](CONTRIBUTING.md) has the house rules and [CHANGELOG.md](CHANGELOG.md) the history.
 
 ### MCP Registry
 
-Not listed yet. The [MCP Registry](https://modelcontextprotocol.io/registry) holds metadata that points at a package somewhere else, and for a project that is not on npm it accepts an MCP Bundle attached to a GitHub release. So the pieces are here: `manifest.json`, `server.json`, and `npm run mcpb`, which builds `build/too-loud-0.1.1.mcpb` and a copy of `server.json` with the bundle's SHA-256 in it. `server.json` validates against the registry's schema and the manifest against the MCPB tool's. The bundle unpacks and the server in it runs. Publishing a GitHub Release runs a workflow that checks the tag against `package.json`, builds the bundle on the tagged commit and attaches it with that `server.json`. I have not installed the bundle in Claude Desktop, and nothing has been published to the registry or to npm.
+Not listed yet. The [MCP Registry](https://modelcontextprotocol.io/registry) holds metadata that points at a package somewhere else, and for a project that is not on npm it accepts an MCP Bundle attached to a GitHub release. So the pieces are here: `manifest.json`, `server.json`, and `npm run mcpb`, which builds `build/too-loud-0.2.0.mcpb` and a copy of `server.json` with the bundle's SHA-256 in it. `server.json` validates against the registry's schema and the manifest against the MCPB tool's. The bundle unpacks and the server in it runs. Publishing a GitHub Release runs a workflow that checks the tag against `package.json`, builds the bundle on the tagged commit and attaches it with that `server.json`. I have not installed the bundle in Claude Desktop, and nothing has been published to the registry or to npm.
 
 ## Licence
 

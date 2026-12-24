@@ -91,10 +91,14 @@ export async function figures(page: Page): Promise<Figures> {
 
 export async function shoot(page: Page, info: TestInfo, name: string): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({
-    path: path.join(SHOTS, `${info.project.name}-${name}.png`),
-    fullPage: true,
-  });
+  const file = path.join(SHOTS, `${info.project.name}-${name}.png`);
+  try {
+    await page.screenshot({ path: file, fullPage: true });
+  } catch {
+    // A long page at a phone's three device pixels per CSS pixel can pass the
+    // 32,767-pixel limit some engines have. One pixel per CSS pixel then.
+    await page.screenshot({ path: file, fullPage: true, scale: 'css' });
+  }
 }
 
 /** The page must never be wider than the window it is in. */

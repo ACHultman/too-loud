@@ -14,32 +14,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
+import { CSP } from './web-csp.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const web = path.join(root, 'web');
 const out = path.join(root, 'site');
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-
-/**
- * GitHub Pages cannot send headers, so the policy is a meta element. Nothing
- * may load from anywhere but this site, nothing inline runs, and the page may
- * not open a connection at all: `connect-src 'none'` is what makes "the file
- * never leaves your machine" something the browser enforces.
- */
-export const CSP = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "worker-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "connect-src 'none'",
-  "media-src 'none'",
-  "font-src 'none'",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
 
 const ICON =
   'data:image/svg+xml,' +

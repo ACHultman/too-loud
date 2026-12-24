@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { zip } from '../scripts/mcpb.ts';
+import { CSP } from '../scripts/web-csp.ts';
 import { createServer } from '../src/server.ts';
 import { LIMITS, OPEN, scratchDir } from './helpers.ts';
 
@@ -176,4 +177,49 @@ test('Dependabot watches the actions and the npm dependencies', () => {
   assert.match(config, /package-ecosystem: github-actions/);
   assert.match(config, /package-ecosystem: npm/);
   assert.match(config, /dependency-type: development/);
+});
+
+// -- the web page ----------------------------------------------------------------
+
+test('the README offers the web page on its first screen, above the picture, with the privacy sentence', () => {
+  const readme = text('README.md');
+  const link = readme.indexOf('[Use it in your browser](https://achultman.github.io/too-loud/)');
+  const picture = readme.indexOf('<picture>');
+  assert.ok(link > 0 && picture > link, 'the link comes before the hero picture');
+  assert.ok(link < 800, 'and within the first few lines');
+  assert.match(readme.slice(link, picture), /The file never leaves your machine/);
+  assert.match(readme, /hero-light\.svg/);
+});
+
+test('the page\u2019s policy allows no connection, nothing inline and nothing from elsewhere', () => {
+  const policy = Object.fromEntries(
+    CSP.split('; ').map((directive) => {
+      const [name = '', ...values] = directive.split(' ');
+      return [name, values.join(' ')];
+    }),
+  );
+  assert.equal(policy['default-src'], "'none'");
+  assert.equal(policy['connect-src'], "'none'");
+  assert.equal(policy['script-src'], "'self'");
+  assert.equal(policy['style-src'], "'self'");
+  assert.doesNotMatch(CSP, /unsafe|https?:|\*/);
+  for (const page of ['web/index.html', 'web/dose.html']) {
+    const html = text(page);
+    assert.match(html, /http-equiv="Content-Security-Policy" content="\{\{csp\}\}"/, page);
+    assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)|<style|\sstyle=|\son\w+=/, page);
+    // Every address in the page is a link for a person to follow, never something loaded.
+    assert.doesNotMatch(html, /(src|srcset)="https?:|<link[^>]*href="https?:/, page);
+  }
+});
+
+test('CI publishes the page only from main, after every other job, and then tests what it published', () => {
+  const ci = text('.github/workflows/ci.yml');
+  const deploy = /\n {2}deploy:\n([\s\S]*?)\n {2}live:\n/.exec(ci)?.[1] ?? '';
+  assert.match(deploy, /needs: \[test, audit, install, web\]/);
+  assert.match(deploy, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(deploy, /pages: write/);
+  // Only the deploy job may write anything; the workflow as a whole reads.
+  assert.match(ci, /\npermissions:\n {2}contents: read\n/);
+  assert.equal([...ci.matchAll(/: write$/gm)].length, 2);
+  assert.match(ci, /TOO_LOUD_SITE_URL: \$\{\{ needs\.deploy\.outputs\.url \}\}/);
 });

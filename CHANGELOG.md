@@ -4,6 +4,33 @@ Notable changes to too-loud. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+A web page. The server's tools, inputs and outputs are unchanged.
+
+### Added
+
+- **<https://achultman.github.io/too-loud/>**: drop an audio file and get its integrated loudness, loudness range, true peak and sample peak, what each delivery target does with it, loudness over time, and a short reading of what that means. It runs in the browser. The file never leaves the machine: the page's Content-Security-Policy forbids it any connection, and a test records every request to check.
+- A second page, `dose.html`: a level in dBA and a duration in, the NIOSH and OSHA daily dose and the WHO-ITU weekly share out, with the caveats on the page and not behind a link.
+- The page is built from the same files as the server: the meter, the target table, the exposure arithmetic and the wording. `npm run build:web` builds it into `site/` with esbuild, the one new build dependency.
+- `Analyzer.series()`: momentary and short-term loudness on the 100 ms grid, which the page draws.
+- `npm run test:web`: Playwright in Chromium, Firefox and WebKit at desktop and phone sizes. It compares the page's built worker with the Node meter on the 29 EBU synthetic signals, puts every format beside the server's reading of the same file, runs axe-core in both colour schemes, and records the network.
+- CI builds the page, runs those tests, publishes the page to GitHub Pages from `main` once every job is green, and runs the tests again against the published copy.
+- [docs/web.md](docs/web.md): how browser decoding differs from the server's, with the measurements.
+
+### Changed
+
+- The `Analyzer` moved to `src/dsp/analyzer.ts` and the wording of results to `src/report.ts`, so that neither needs Node. `src/analyze.ts` still exports `Analyzer` and `Measurement`. Nothing the server prints has changed; the README picture is drawn from its output and CI checks it is the same.
+- Development installs now bring in esbuild and Playwright. `npx github:ACHultman/too-loud` builds the server exactly as before; it takes a little longer to install.
+
+### Not verified
+
+- The page in Safari itself, or in any browser on Windows, Android or iOS. The tests run Playwright's builds of three engines on Linux in CI, and I ran them on macOS, plus Google Chrome.
+- The page on a machine with little memory, or on a real phone. An hour of stereo audio needed 2 to 7 GB on my machine, depending on the browser.
+- The page with a screen reader. axe-core finds nothing; that is not the same.
+- Ogg Vorbis true peak. All three browsers read one test file 0.74 dB higher than ffmpeg 9.0.1 does, and agree with each other. I do not know which is right.
+- HE-AAC, audio in video files, and 5.1 in anything but WAV, through the page.
+
 ## [0.1.1] - 2026-12-24
 
 A hardening release. One fix matters more than the rest.
@@ -66,6 +93,7 @@ The first release.
 
 - EBU Tech 3341 cases 7 and 8 and Tech 3342 cases 5 and 6 need recordings the EBU distributes under terms that forbid redistribution. They are opt-in (`TOO_LOUD_EBU_DIR`) and I have not been able to run them.
 
-[Unreleased]: https://github.com/ACHultman/too-loud/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/ACHultman/too-loud/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ACHultman/too-loud/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ACHultman/too-loud/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ACHultman/too-loud/releases/tag/v0.1.0

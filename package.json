@@ -1,6 +1,6 @@
 {
   "name": "too-loud",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "MCP server that answers: how loud is this, and what is it doing to my ears? BS.1770 loudness, true peak, delivery targets, and noise-dose maths.",
   "license": "MIT",
   "author": "Adam Hultman",

@@ -9,6 +9,7 @@
  * is resampled and the samples are the file's.
  */
 import { MAX_SAMPLE_RATE, MIN_SAMPLE_RATE } from '../../src/dsp/kweighting.ts';
+import { decodeTimeoutMs, plainlyNotAudio } from './not-audio.ts';
 import { sniff, type Sniffed } from './sniff.ts';
 
 /** The rate used when the file's own cannot be had. */
@@ -83,8 +84,15 @@ export function checkFileSize(bytes: number): void {
   }
 }
 
+const NOT_AUDIO = 'That does not look like an audio file, and the browser could not decode it.';
+
+class DecoderSilent extends Error {}
+
 export async function decode(bytes: ArrayBuffer): Promise<Decoded> {
-  const sniffed = sniff(new Uint8Array(bytes));
+  const view = new Uint8Array(bytes);
+  const sniffed = sniff(view);
+  if (!sniffed && plainlyNotAudio(view)) throw new DecodeError('not_decoded', NOT_AUDIO);
+  const patience = decodeTimeoutMs(bytes.byteLength);
 
   if (sniffed?.frames != null && sniffed.channels) {
     const decodedBytes = sniffed.frames * sniffed.channels * 4;
@@ -120,8 +128,19 @@ export async function decode(bytes: ArrayBuffer): Promise<Decoded> {
       const promise = context.decodeAudioData(bytes, resolve, reject) as
         Promise<unknown> | undefined;
       promise?.catch(reject);
+      setTimeout(() => {
+        reject(new DecoderSilent());
+      }, patience);
     });
   } catch (error) {
+    if (error instanceof DecoderSilent) {
+      throw new DecodeError(
+        'decoder_silent',
+        `The browser's decoder has not answered in ${Math.round(patience / 1000)} seconds, so I ` +
+          'have stopped waiting. It may not be an audio file, or it may be more than this ' +
+          'machine can decode.',
+      );
+    }
     if (error instanceof RangeError) {
       throw new DecodeError('out_of_memory', 'The browser ran out of memory decoding that.');
     }
@@ -130,7 +149,7 @@ export async function decode(bytes: ArrayBuffer): Promise<Decoded> {
       sniffed
         ? `This browser could not decode that ${describe(sniffed)}. Either the file is damaged ` +
             'or this browser does not play the format. Browsers differ; the list is below.'
-        : 'That does not look like an audio file, and the browser could not decode it.',
+        : NOT_AUDIO,
     );
   }
   if (buffer.length === 0) {

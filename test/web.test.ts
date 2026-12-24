@@ -319,3 +319,19 @@ test('the curve is described in a sentence and a table', () => {
   const blip = analyze(tones([{ seconds: 1, dbfs: -20 }]));
   assert.match(summarise(blip.series(), blip.finish()), /^Too short for a 3-second reading\./);
 });
+
+test('a picture, a PDF, a zip and plain text are refused before the decoder sees them', async () => {
+  const { plainlyNotAudio, decodeTimeoutMs } = await import('../web/src/not-audio.ts');
+  const bytes = (...values: number[]): Uint8Array => Uint8Array.from(values);
+  assert.equal(plainlyNotAudio(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)), true);
+  assert.equal(plainlyNotAudio(bytes(0xff, 0xd8, 0xff, 0xe0)), true);
+  assert.equal(plainlyNotAudio(new TextEncoder().encode('%PDF-1.7')), true);
+  assert.equal(plainlyNotAudio(bytes(0x50, 0x4b, 0x03, 0x04, 0, 0)), true);
+  assert.equal(plainlyNotAudio(new TextEncoder().encode('Notes.\n\tNot audio.\r\n')), true);
+  // An MP3 frame header, and bytes with a zero in them, go to the decoder.
+  assert.equal(plainlyNotAudio(bytes(0xff, 0xfb, 0x90, 0x64, 0, 0)), false);
+  assert.equal(plainlyNotAudio(bytes(0x41, 0x42, 0x00, 0x43)), false);
+  assert.equal(plainlyNotAudio(bytes()), false);
+  assert.equal(decodeTimeoutMs(0), 30_000);
+  assert.equal(decodeTimeoutMs(58 * 1024 ** 2), 204_000);
+});
