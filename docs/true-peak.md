@@ -56,6 +56,8 @@ It costs time. On ordinary programme a measurement took about 12% longer (0.81 s
 
 Measured on 2026-12-24 with ffmpeg 9.0.1. ffmpeg prints true peak to one decimal, so its column cannot be compared more finely than that.
 
+The clipped master row, and the MP3 and AAC rows made from it, use the first 20 seconds of the demo file, most of which is its quiet opening section. The whole 3:32 file, measured in [the README's session](../README.md#a-session), reads +0.25 dBTP on the default meter. The two figures are different stretches of the same file, not a disagreement.
+
 What the reference is:
 
 - For the sines it is the amplitude, which is exact.
